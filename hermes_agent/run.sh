@@ -111,6 +111,26 @@ fi
 api_server_validate_env_records "$OPTIONS_FILE" || exit 1
 api_server_validate_options || exit 1
 
+# ── Section 1b: Container workspace init ─────────────────────────────
+# The add-on image ships the container init script for hermes-workspace
+# (hermes_agent/init.sh). Source it now so the workspace is installed and
+# ready before the rest of the add-on finishes starting up.
+#
+# The init script is idempotent and stores its data under /config
+# (persistent), so an image upgrade only replaces this script and the
+# workspace is re-created from source on the next boot. It intentionally
+# does NOT start the workspace dev server here (the agent gateway is only
+# started later in Section 10, and the dev server needs that on 8642).
+INIT_SCRIPT="/usr/local/lib/hermes-workspace-init.sh"
+if [ -f "$INIT_SCRIPT" ]; then
+    log "[run] Running container workspace init ..."
+    # shellcheck source=/usr/local/lib/hermes-workspace-init.sh
+    . "$INIT_SCRIPT"
+    log "[run] Container workspace init done"
+else
+    log "[run] No workspace container-init script found - skipping workspace init"
+fi
+
 # ── Section 2: System setup ─────────────────────────────────────────
 # Timezone: sync /etc/localtime + /etc/timezone from HA's TZ env var
 if [ -n "$TZ" ] && [[ "$TZ" != *..* ]] && [ -f "/usr/share/zoneinfo/$TZ" ]; then
@@ -1360,6 +1380,24 @@ render_nginx_config
 reload_nginx
 
 echo "[run] All services started"
+
+# ── Start the Hermes runtime (agent gateway already up on 8642); the
+#     workspace dev server reuses that agent API instead of binding 8642
+#     itself (would conflict). The container init script already installed
+#     the workspace; this section launches it in the background.
+if [ -d "${WORKSPACE_DIR:-/config/hermes-workspace}" ] && [ -f "${WORKSPACE_DIR:-/config/hermes-workspace}/.env" ]; then
+    export CLAUDE_API_URL="${CLAUDE_API_URL:-http://127.0.0.1:8642}"
+    if command -v pnpm >/dev/null 2>&1; then
+        nohup pnpm -C "${WORKSPACE_DIR:-/config/hermes-workspace}" dev >> "${WORKSPACE_DIR:-/config/hermes-workspace}/server-dev.log" 2>&1 &
+        WORKSPACE_PID=$!
+        echo "[run] Workspace dev server started (PID $WORKSPACE_PID, UI :3000, API -> ${CLAUDE_API_URL})"
+    else
+        echo "[run] Workspace installed but pnpm missing - start manually: pnpm -C ${WORKSPACE_DIR:-/config/hermes-workspace} dev"
+    fi
+else
+    echo "[run] Workspace not installed (container init did not run). Retry on next start."
+fi
+
 BASE_URL="${HASS_URL:-http://localhost}"
 BASE_SCHEME="${BASE_URL%%://*}"
 BASE_HOST="${BASE_URL#*://}"
