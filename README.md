@@ -18,7 +18,7 @@
 - **Web dashboard** -- browser-based management UI for config, API keys, sessions, analytics, logs, cron, and skills
 - **Persistent web terminal** -- full CLI access via tmux-backed ttyd through the Home Assistant sidebar
 - **HTTP + HTTPS** -- direct LAN access with auto-generated TLS certificates
-- **Full persistence** -- source code, venv, Homebrew, npm, Go, and all agent data survive add-on updates
+- **Workspace app** -- optional [hermes-workspace.com](https://hermes-workspace.com) app (chat/orchestration) is installed into the add-on's persistent storage at boot via the container init; it stays installed across add-on updates (re-runnable, marked install). See the `hermes-workspace` rootfs/init in the add-on repository.
 
 ## Installation
 
