@@ -189,6 +189,25 @@ def hold_local_changes(source, restore=True):
     return True
 
 
+def fetch_release_tag(source, channel, target):
+    """`hermes --version` reads the newest local v* tag; the commit-only fetch omits it."""
+    version = getattr(target, "version", None)
+    tag = f"v{version}"
+    if channel != "stable" or not isinstance(version, str) or not TAG.fullmatch(tag):
+        return
+    ref = f"refs/tags/{tag}"
+    peel = ("rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    try:
+        local = subprocess.run(["git", *peel], cwd=source, capture_output=True, text=True, timeout=90)
+        if local.stdout.strip() != target.commit:
+            git(source, "fetch", "--no-tags", "origin", f"{ref}:{ref}")  # Never forced.
+            if git(source, *peel) != target.commit:
+                raise ValueError(f"{tag} names another commit")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"[run] WARNING: release tag {tag} not set locally ({exc}); "
+              "hermes --version may show an older release", file=sys.stderr)
+
+
 def update(source, homes):
     channel, explicit = choice(source, homes)
     try:
@@ -201,13 +220,13 @@ def update(source, homes):
             target = SimpleNamespace(commit=None, branch="main", ahead=False)
         elif channel == "stable":
             try:
-                _, commit = published_release()
+                tag, commit = published_release()
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 if not transport_failure(exc):
                     raise
                 hold_update(source, exc)
                 return
-            target = SimpleNamespace(commit=commit, branch=None, ahead=False)
+            target = SimpleNamespace(commit=commit, branch=None, ahead=False, version=tag[1:])
         else:
             print(f"[run] WARNING: {channel} update held: this legacy checkout lacks the native "
                   "source-channel API; manually upgrade to a current published Hermes release",
@@ -222,7 +241,10 @@ def update(source, homes):
         if not SHA.fullmatch(target.commit):
             raise ValueError("Native source target has an invalid commit")
         head = git(source, "rev-parse", "HEAD")
-        if head == target.commit or target.ahead:
+        if target.ahead:  # Native forward-only targets then carry HEAD, not the release.
+            return
+        if head == target.commit:
+            fetch_release_tag(source, channel, target)
             return
         if subprocess.run(["git", "cat-file", "-e", target.commit + "^{commit}"],
                           cwd=source, check=False, capture_output=True, timeout=90).returncode != 0:
@@ -249,6 +271,7 @@ def update(source, homes):
             git(source, "checkout", "--detach", target.commit)
         else:
             raise ValueError("Stable update is not forward-only; source unchanged")
+        fetch_release_tag(source, channel, target)
     elif target.branch:
         try:
             git(source, "fetch", "--no-tags", "origin", target.branch)
