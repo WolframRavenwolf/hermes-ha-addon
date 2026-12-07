@@ -4,6 +4,14 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
+## [1.3.15] - 2026-12-07
+
+### Fixed
+- Fetch the release tag together with a Stable release commit, so `hermes --version` reports the installed release instead of an older release plus a commit distance (for example `0.23.1+10972.g8fc0374` after updating to v0.23.4). With `auto_update` enabled, checkouts already on the release commit receive the tag on the next start. A failed tag fetch only prints a warning; existing tags are never moved. Reported in #64.
+
+### Verification
+- Isolated unit discovery: 227 passed, 3 skipped (Linux prctl, local nginx syntax and opt-in Docker nginx runtime checks), including real-Git tests for a Stable update, an already current checkout without the tag, a tag missing on origin, a local tag pointing elsewhere and a checkout ahead of Stable. No container, Raspberry Pi or Home Assistant Supervisor test was performed.
+
 ## [1.3.14] - 2026-11-27
 
 ### Fixed
