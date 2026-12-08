@@ -71,6 +71,21 @@ def _verifies(verify: Any, password: str, password_hash: str, log: Callable[[str
         return False
 
 
+def _is_signing_secret(value: str) -> bool:
+    """True for the standard base64 of exactly 32 bytes, as written below.
+
+    A restored or hand-edited file can carry anything here. The provider accepts
+    any decoded value of 16 bytes or more and falls back to the raw text, so a
+    short value ends in "no auth provider" and a restart loop, and any other
+    shape is a key this helper never wrote. Both are worth a rotation, not a
+    quiet reuse.
+    """
+    try:
+        return len(base64.b64decode(value, validate=True)) == 32
+    except (ValueError, TypeError):  # binascii.Error is a ValueError subclass
+        return False
+
+
 def auth_state(
     home: Path,
     password: str,
@@ -89,6 +104,12 @@ def auth_state(
                 "rotating the stored sign-in state instead of reusing it")
             state = {}
         elif not _verifies(verify, password, state["password_hash"], log, "stored"):
+            state = {}
+        elif not _is_signing_secret(state["secret"]):
+            # Same shape as the desktop launcher's check: a value the provider
+            # cannot use as a key is replaced instead of being published.
+            log("[webapp] WARNING: stored sign-in secret is not the base64 of "
+                "exactly 32 bytes; rotating the stored sign-in state")
             state = {}
         else:
             # A restored file may carry wider permissions; the state is a credential.

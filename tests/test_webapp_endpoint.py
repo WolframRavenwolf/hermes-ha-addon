@@ -275,6 +275,17 @@ class ConfigureTests(WebappLibraryTestCase):
         # No CLI start on boot for users who never enabled the Webapp.
         self.assertEqual(self.calls(), [])
 
+    def test_disabling_skips_the_cli_for_a_file_without_the_key(self) -> None:
+        # The gate must still skip: a settings file without the word must not
+        # pay a CLI start only because the pattern widened.
+        (self.home / "config.yaml").write_text("model: gpt-4\nunrelated:\n  keep: true\n")
+        result = self.run_lib(
+            f'ENABLE_WEBAPP=false\nwebapp_configure {shlex.quote(str(self.home))}\n',
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_disabling_clears_only_a_block_that_is_switched_on(self) -> None:
         (self.home / "config.yaml").write_text("webapp:\n  enabled: true\n")
         off_unset = self.run_lib(
@@ -290,6 +301,35 @@ class ConfigureTests(WebappLibraryTestCase):
             env={"FAKE_ENABLED": "True"},
         )
         self.assertEqual(off_was_on.returncode, 0, off_was_on.stderr)
+        self.assertEqual(
+            self.calls(),
+            ["config get webapp.enabled --raw", "config set --force webapp.enabled false"],
+        )
+
+    def test_disabling_sees_a_quoted_webapp_key(self) -> None:
+        # A literal `grep 'webapp:'` misses this spelling, so the CLI must decide.
+        (self.home / "config.yaml").write_text('"webapp":\n  enabled: true\n')
+        result = self.run_lib(
+            f'ENABLE_WEBAPP=false\nwebapp_configure {shlex.quote(str(self.home))}\n',
+            env={"FAKE_ENABLED": "True"},
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.calls(),
+            ["config get webapp.enabled --raw", "config set --force webapp.enabled false"],
+        )
+
+    def test_disabling_sees_a_flow_style_mapping(self) -> None:
+        # The whole document in flow style: the old anchored pattern saw no key
+        # at the start of a line, so the listener stayed on.
+        (self.home / "config.yaml").write_text("{webapp: {enabled: true}}\n")
+        result = self.run_lib(
+            f'ENABLE_WEBAPP=false\nwebapp_configure {shlex.quote(str(self.home))}\n',
+            env={"FAKE_ENABLED": "True"},
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.calls(),
             ["config get webapp.enabled --raw", "config set --force webapp.enabled false"],

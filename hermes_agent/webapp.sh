@@ -116,9 +116,12 @@ webapp_configure() {
     local home="$1"
     local hermes="${VENV_DIR:-}/bin/hermes"
     if [ "${ENABLE_WEBAPP:-false}" != "true" ] \
-        && ! grep -qs '^[[:space:]]*webapp:' "$home/config.yaml" 2>/dev/null; then
+        && ! grep -qs 'webapp' "$home/config.yaml" 2>/dev/null; then
         # Nothing to clear and nothing to write: skip the Hermes CLI start,
-        # which costs seconds per profile on every boot of every user.
+        # which costs 6 s per profile on every boot of every user. The scan is a
+        # superset of the spellings people write - quoted, spaced and flow style
+        # all keep the word - but a key hidden with YAML escapes is not seen;
+        # nothing is cleared then until the normal spelling appears.
         return 0
     fi
     if [ ! -x "$hermes" ]; then

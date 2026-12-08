@@ -97,6 +97,31 @@ class AuthStateTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(self.messages, writes)
 
+    def test_unusable_signing_secret_is_replaced_instead_of_reused(self) -> None:
+        # The provider decodes any base64 of 16 bytes or more and falls back to
+        # the raw text, so a restored file can hand it a key that ends in "no
+        # auth provider" and a restart loop, or in a silently weak signature.
+        import base64
+        first = self.state("first-password")
+        bad_secrets = [
+            base64.b64encode(b"x" * 16).decode(),
+            base64.b64encode(b"x" * 48).decode(),
+            base64.b64encode(b"x" * 32).decode().rstrip("="),
+            "!!! not base64 !!!",
+            "x",
+        ]
+        for secret in bad_secrets:
+            with self.subTest(secret=secret):
+                self.path.write_text(json.dumps(
+                    {"password_hash": first["password_hash"], "secret": secret}))
+
+                state = self.state("first-password")
+
+                self.assertNotEqual(state["secret"], secret)
+                self.assertEqual(
+                    len(base64.b64decode(state["secret"], validate=True)), 32)
+        self.assertTrue(any("32 bytes" in text for text in self.messages))
+
     def test_replaces_both_when_the_password_changes(self) -> None:
         first = self.state("first-password")
         second = self.state("second-password")
