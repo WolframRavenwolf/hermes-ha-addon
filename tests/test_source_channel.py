@@ -172,6 +172,83 @@ class SourceChannelTests(unittest.TestCase):
         self.assertEqual(fetches, [("fetch", "--no-tags", "origin", self.newer)])
         self.assertEqual(git(self.source, "rev-parse", "HEAD"), self.newer)
 
+    def local_tag(self, tag):
+        return subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
+                              cwd=self.source, capture_output=True, text=True).stdout.strip()
+
+    def observe_fetches(self):
+        original = self.module.git
+        fetches = []
+
+        def observed_git(source, *args):
+            if args[0] == "fetch":
+                fetches.append(args)
+            return original(source, *args)
+        return fetches, patch.object(self.module, "git", side_effect=observed_git)
+
+    def test_stable_update_fetches_release_tag_for_hermes_version(self):
+        # `hermes --version` derives the release from the newest local v* tag.
+        git(self.work, "tag", "-a", "v1.2.4", "-m", "v1.2.4", self.newer)
+        git(self.work, "push", "origin", "v1.2.4")
+        from types import SimpleNamespace
+        native = SimpleNamespace(commit=self.newer, branch=None, ahead=False, version="1.2.4")
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                self.shallow_source()
+                resolver = (patch.object(self.module, "native_target", side_effect=ImportError("old checkout"))
+                            if legacy else patch.object(self.module, "native_target", return_value=native))
+                with resolver, \
+                     patch.object(self.module, "published_release", return_value=("v1.2.4", self.newer)):
+                    code, error, _ = self.invoke()
+                self.assertEqual(code, 0, error)
+                self.assertNotIn("WARNING", error)
+                self.assertEqual(git(self.source, "rev-parse", "HEAD"), self.newer)
+                self.assertEqual(self.local_tag("v1.2.4"), self.newer)
+
+    def test_current_stable_checkout_gains_missing_release_tag_once(self):
+        # Checkouts updated by the commit-only fetch sit at the release without its tag.
+        git(self.source, "tag", "-d", "v1.2.3")
+        before = self.checkout_state()
+        from types import SimpleNamespace
+        target = SimpleNamespace(commit=self.release, branch=None, ahead=False, version="1.2.3")
+        fetches, observed = self.observe_fetches()
+        with patch.object(self.module, "native_target", return_value=target), observed:
+            code, error, _ = self.invoke()
+            again, again_error, _ = self.invoke()  # Tag present: no second fetch.
+            current = self.checkout_state()
+            # A checkout ahead of Stable carries its own HEAD as commit; leave tags alone.
+            git(self.source, "merge", "--ff-only", self.newer)
+            ahead = SimpleNamespace(commit=self.newer, branch=None, ahead=True, version="1.2.3")
+            with patch.object(self.module, "native_target", return_value=ahead):
+                ahead_code, ahead_error, _ = self.invoke()
+        self.assertEqual((code, again, ahead_code), (0, 0, 0), error + again_error + ahead_error)
+        self.assertNotIn("WARNING", error + again_error + ahead_error)
+        self.assertEqual(self.local_tag("v1.2.3"), self.release)
+        self.assertEqual(fetches, [("fetch", "--no-tags", "origin", "refs/tags/v1.2.3:refs/tags/v1.2.3")])
+        self.assertEqual(current, before)
+
+    def test_release_tag_failure_only_warns_and_never_moves_tags(self):
+        from types import SimpleNamespace
+        target = SimpleNamespace(commit=self.release, branch=None, ahead=False, version="1.2.4")
+        before = self.checkout_state()
+        with patch.object(self.module, "native_target", return_value=target):
+            code, error, _ = self.invoke()  # origin has no v1.2.4
+        self.assertEqual(code, 0, error)
+        self.assertIn("WARNING", error)
+        self.assertIn("v1.2.4", error)
+        self.assertEqual(self.local_tag("v1.2.4"), "")
+        self.assertEqual(self.checkout_state(), before)
+        # An existing local tag elsewhere is never force-moved.
+        git(self.work, "tag", "v1.2.4", self.release)
+        git(self.work, "push", "origin", "v1.2.4")
+        git(self.source, "tag", "v1.2.4", self.newer)
+        with patch.object(self.module, "native_target", return_value=target):
+            code, error, _ = self.invoke()
+        self.assertEqual(code, 0, error)
+        self.assertIn("WARNING", error)
+        self.assertEqual(self.local_tag("v1.2.4"), self.newer)
+        self.assertEqual(self.checkout_state(), before)
+
     def test_wrapped_native_network_failure_holds_usable_checkout(self):
         def offline(*args, **kwargs):
             raise ValueError("No published stable release could be verified") from urllib.error.URLError("offline")
