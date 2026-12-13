@@ -33,6 +33,7 @@ EXPECTED_BACKUP_EXCLUDE = [
     ".npm",
     ".hermes/hermes-agent/.build",
     ".hermes/cache/pnpm",
+    "**/bot-desktop",
 ]
 
 
@@ -96,6 +97,21 @@ class BackupManifestTests(unittest.TestCase):
             ),
             "cache": "/config/.cache/uv/archive-v0/package",
             "npm cache": "/config/.npm/_cacache/content-v2/package",
+            "Agent Screen browser profile": (
+                "/config/.hermes/bot-desktop/browser-profile/Default/Cookies"
+            ),
+            "Agent Screen browser login database": (
+                "/config/.hermes/bot-desktop/browser-profile/Default/Login Data"
+            ),
+            "named profile Agent Screen browser profile": (
+                "/config/.hermes/profiles/amy/bot-desktop/browser-profile/Default/Cookies"
+            ),
+            "custom HERMES_HOME Agent Screen browser profile": (
+                "/config/custom/profiles/research/bot-desktop/browser-profile/Default/Login Data"
+            ),
+            "legacy-flat custom HERMES_HOME Agent Screen browser profile": (
+                "/config/research/bot-desktop/browser-profile/Default/Cookies"
+            ),
         }
         for label, path in excluded_paths.items():
             with self.subTest(label=label, path=path):
@@ -221,7 +237,8 @@ class BackupDocumentationTests(unittest.TestCase):
             "lsp runtimes",
             "hermes lsp install",
             "user-managed tools",
-            "login state",
+            "agent screen",
+            "excluded from backups",
             "remain backed up",
         ):
             with self.subTest(phrase=phrase):

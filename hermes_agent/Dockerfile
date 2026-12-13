@@ -11,6 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential python3-dev libffi-dev \
         # Chromium (Browser Automation)
         chromium \
+        # Hermes Agent Screen (TigerVNC + minimal Xfce desktop)
+        tigervnc-standalone-server \
+        xfce4-panel xfwm4 xfdesktop4 xfce4-settings xfce4-terminal \
+        dbus-x11 x11-xserver-utils x11-utils x11-xkb-utils xauth fonts-dejavu-core \
         # SQLite with FTS5 (Memory)
         sqlite3 libsqlite3-dev \
         # Homebrew deps

@@ -26,6 +26,12 @@ backup_exclude:
   - .npm
   - .hermes/hermes-agent/.build
   - .hermes/cache/pnpm
+  # Agent Screen's browser profile can contain cookies, logins and sessions.
+  # It remains persistent across normal add-on restarts, but is deliberately
+  # excluded from Home Assistant backup archives.
+  # Match Bot Desktop state for the default home, named profiles, and custom
+  # HERMES_HOME/profiles_base locations below the add-on config root.
+  - '**/bot-desktop'
 map:
   - addon_config:rw
   - media:rw
