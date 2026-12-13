@@ -265,7 +265,7 @@ Inside the add-on container, `~` is `/config`. That path is the add-on's private
 
 Home Assistant backups exclude only rebuildable Hermes runtime dependencies and caches: the shared Python venv, project and dashboard `node_modules`, each profile's generated LSP runtimes, `.cache`, and `.npm`. The shared runtime dependencies are regenerated during startup, while caches repopulate when needed. LSP packages are reinstalled automatically on first LSP use when auto-install is enabled; with a manual install strategy, run `hermes lsp install <server-id>`. The first start or first LSP use after a restore can therefore be slower and network-dependent while dependencies are downloaded again.
 
-Canonical source and profile state remain backed up, including local source changes, configuration, credentials, state databases, sessions, memories, skills, plugins, and secrets. User-managed tools and browser profiles/login state also remain backed up, including Homebrew, global npm, Go, Bun, certificates, and shell configuration.
+Canonical source and profile state remain backed up, including local source changes, configuration, credentials, state databases, sessions, memories, skills, plugins, and secrets. User-managed tools and browser profiles/login state also remain backed up, including Homebrew, global npm, Go, Bun, certificates, and shell configuration. **Agent Screen** is the exception: `.hermes/bot-desktop` is deliberately excluded from backups because its browser profile can contain cookies, logins, and authenticated sessions. The screen state persists across a normal add-on restart because it remains under `/config`, but restoring a Home Assistant backup starts Agent Screen with a fresh browser profile.
 
 From the HAOS host or Samba, look for the `addon_configs` share/folder. The host-side path usually looks like this:
 
@@ -318,7 +318,7 @@ Directories are created lazily during startup. If `/config/.hermes/hermes-agent`
 Pre-installed at build time:
 
 - **Languages**: Go 1.26, Node.js 22, Python 3.11
-- **Browser**: Chromium, agent-browser
+- **Browser**: Chromium, agent-browser, Agent Screen (TigerVNC + minimal Xfce)
 - **Dev tools**: bat, bc, fd-find, gh (GitHub CLI), git, htop, jq, moreutils, nano, ripgrep, tree, vim, yq
 - **Graphics**: ghostscript, imagemagick
 - **Media**: ffmpeg
