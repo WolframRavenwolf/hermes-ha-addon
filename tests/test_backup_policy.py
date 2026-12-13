@@ -33,7 +33,7 @@ EXPECTED_BACKUP_EXCLUDE = [
     ".npm",
     ".hermes/hermes-agent/.build",
     ".hermes/cache/pnpm",
-    ".hermes/bot-desktop",
+    "**/bot-desktop",
 ]
 
 
@@ -102,6 +102,15 @@ class BackupManifestTests(unittest.TestCase):
             ),
             "Agent Screen browser login database": (
                 "/config/.hermes/bot-desktop/browser-profile/Default/Login Data"
+            ),
+            "named profile Agent Screen browser profile": (
+                "/config/.hermes/profiles/amy/bot-desktop/browser-profile/Default/Cookies"
+            ),
+            "custom HERMES_HOME Agent Screen browser profile": (
+                "/config/custom/profiles/research/bot-desktop/browser-profile/Default/Login Data"
+            ),
+            "legacy-flat custom HERMES_HOME Agent Screen browser profile": (
+                "/config/research/bot-desktop/browser-profile/Default/Cookies"
             ),
         }
         for label, path in excluded_paths.items():
