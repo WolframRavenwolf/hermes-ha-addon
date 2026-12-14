@@ -89,6 +89,8 @@ emit_profile_locations() {
         token="${DASHBOARD_TOKENS[$i]}"
 
         if [ "$show_terminal" = "true" ]; then
+            # Compressed input can stall in ttyd 1.7.7 with libwebsockets 4.1.6
+            # until the next frame. Re-test paste before dropping this workaround.
             cat <<HLOC
 
         # ── Profile ${i} (${PROFILE_NAMES[$i]}): hermes + terminal ──
@@ -98,6 +100,7 @@ emit_profile_locations() {
             proxy_http_version 1.1;
             proxy_set_header Upgrade \$http_upgrade;
             proxy_set_header Connection "upgrade";
+            proxy_set_header Sec-WebSocket-Extensions "";
             proxy_set_header Host \$host;
             proxy_set_header X-Real-IP \$remote_addr;
             ${proto_header}
@@ -112,6 +115,7 @@ emit_profile_locations() {
             proxy_http_version 1.1;
             proxy_set_header Upgrade \$http_upgrade;
             proxy_set_header Connection "upgrade";
+            proxy_set_header Sec-WebSocket-Extensions "";
             proxy_set_header Host \$host;
             proxy_set_header X-Real-IP \$remote_addr;
             ${proto_header}
