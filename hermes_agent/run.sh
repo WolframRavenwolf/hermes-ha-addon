@@ -751,12 +751,18 @@ for i in "${!PROFILE_DIRS[@]}"; do
     scaffold_profile_files "$i"
 done
 
-# tmux config (persistent, user-editable, single-instance)
+# tmux config (persistent, user-editable, shared by the profile servers)
 if [ ! -f /config/.tmux.conf ]; then
     cat > /config/.tmux.conf << 'TMUX'
 set -g default-terminal "tmux-256color"
 set -g history-limit 100000
 set -g mouse on
+
+# Keep mouse scrolling, but do not open tmux's right-click menus over ttyd.
+unbind-key -n MouseDown3Pane
+unbind-key -n MouseDown3Status
+unbind-key -n MouseDown3StatusLeft
+unbind-key -n M-MouseDown3Pane
 TMUX
     echo "[run] Created default .tmux.conf"
 fi

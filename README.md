@@ -121,6 +121,32 @@ Direct HTTP/HTTPS access requires `enable_dashboard` (**Enable Web Dashboard**),
 | `https://homeassistant.local:8443/terminal/`   | Shell terminal (non-login shell -- plain shell, hermes not auto-started) |
 | `https://homeassistant.local:8443/cert/ca.crt` | CA certificate download (for trusting self-signed HTTPS)                 |
 
+In the browser terminals (sidebar or direct access), newly generated tmux
+configurations keep mouse scrolling enabled but stop tmux's right-click menus
+from overlapping the browser's context menu. Terminal apps can still receive
+ordinary right-clicks when they request mouse events. On Windows and Linux,
+hold **Shift** while dragging to select terminal text for browser copy without
+turning off tmux mouse mode.
+
+Upgrades leave the existing `/config/.tmux.conf` untouched. To opt in on an
+existing installation, back up that file **inside the add-on**, then add:
+
+```tmux
+unbind-key -n MouseDown3Pane
+unbind-key -n MouseDown3Status
+unbind-key -n MouseDown3StatusLeft
+unbind-key -n M-MouseDown3Pane
+```
+
+Fresh tmux servers read the file at startup. To reload the entire file without
+restarting, run these commands inside the add-on:
+`tmux -L terminal-hermes source-file /config/.tmux.conf` and
+`tmux -L hermes-hermes source-file /config/.tmux.conf` for the default profile's
+running servers (replace the final `hermes` with the profile name for a named
+profile). To restore the stock tmux menus, remove those lines and let the tmux
+servers start afresh at the next add-on restart. Reloading the file alone does
+not restore previously removed bindings.
+
 ### Hermes Desktop remote backend
 
 The official Hermes Desktop app can use the add-on's primary Hermes installation as a remote backend:
