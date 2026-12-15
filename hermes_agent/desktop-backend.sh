@@ -65,7 +65,7 @@ desktop_backend_start() {
         export HERMES_HOME="$PRIMARY_HOME"
         export PATH="$VENV_DIR/bin:$BASE_PATH"
         exec "$VENV_DIR/bin/python" "$DESKTOP_BACKEND_LAUNCHER" \
-            --host :: \
+            --host 0.0.0.0 \
             --port "$DESKTOP_BACKEND_PORT" \
             --skip-build <<<"$ACCESS_PASSWORD"
     ) &

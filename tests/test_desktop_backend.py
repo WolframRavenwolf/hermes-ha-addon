@@ -451,7 +451,7 @@ class DesktopBackendShellTests(unittest.TestCase):
                 [
                     str(DESKTOP_LAUNCHER),
                     "--host",
-                    "::",
+                    "0.0.0.0",
                     "--port",
                     "9119",
                     "--skip-build",
