@@ -229,7 +229,7 @@ class ConfigureTests(WebappLibraryTestCase):
             self.calls(),
             [
                 "config set --force webapp.enabled true",
-                "config set --force webapp.host 0.0.0.0",
+                "config set --force webapp.host ::",
                 "config set --force webapp.port 9120",
             ],
         )

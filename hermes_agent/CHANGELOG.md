@@ -4,6 +4,15 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
+## [Unreleased]
+
+### Fixed
+- The Webapp (port 9120) and the Desktop backend (port 9119) listen on `::` instead of `0.0.0.0`, so they answer over IPv6 as well as IPv4. Home Assistant's Docker publishes both ports on `[::]` too and forwards IPv6 clients to the container's IPv6 address, where nothing listened, so the connection was reset. A browser that reaches the add-on by a name with an IPv6 address (`homeassistant.local` resolves to a link-local one first) fell back to IPv4 for page loads but not for the WebSocket: the Webapp signed in and then failed with "WebSocket error before open".
+
+### Verification
+- `tests/test_webapp_endpoint.py` and `tests/test_desktop_backend.py`: 55 tests pass. `hermes config set --force webapp.host ::` against the real CLI writes `host: '::'` and reads back as `::`. The gateway's Webapp listener sets `IPV6_V6ONLY=0` for `::` (`gateway/run_api.py`); `hermes serve` binds through uvicorn, dual-stack under Linux's default `bindv6only=0`, so IPv4 clients keep working.
+- Diagnosis on a Raspberry Pi running 1.3.16: from the LAN, `[fe80::…]:9120` and `:9119` connect and are reset while `[fe80::…]:8123` answers; `docker-proxy -host-ip :: … -container-ip fd0c:ac1e:2100::e` is the IPv6 forward. A scripted login plus `/api/ws` upgrade over IPv4 returned 101; Firefox on `homeassistant.local:9120` failed and the gateway logged no connection.
+
 ## [1.3.16] - 2026-12-08
 
 ### Added
