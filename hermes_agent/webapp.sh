@@ -151,12 +151,12 @@ webapp_configure() {
     # host and port are read once, when the gateway starts; the add-on
     # therefore writes both before the first gateway and never restarts it.
     if ! webapp_cli "$home" config set --force webapp.enabled true >/dev/null \
-        || ! webapp_cli "$home" config set --force webapp.host 0.0.0.0 >/dev/null \
+        || ! webapp_cli "$home" config set --force webapp.host :: >/dev/null \
         || ! webapp_cli "$home" config set --force webapp.port "$WEBAPP_PORT" >/dev/null; then
         echo "[webapp] FATAL: could not write the webapp settings to $home/config.yaml" >&2
         return 1
     fi
-    echo "[webapp] Listening on 0.0.0.0:${WEBAPP_PORT} (config.yaml in $home)"
+    echo "[webapp] Listening on [::]:${WEBAPP_PORT} (config.yaml in $home)"
 }
 
 
