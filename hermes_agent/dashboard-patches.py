@@ -45,6 +45,7 @@ PREFIX_LIMIT_MARKER = "HA-ADDON-PREFIX-LIMIT-PATCHED"
 # exceeds upstream's default 64-char ceiling, causing the SPA serve handler to
 # skip the asset URL rewrite and the browser to 404 on `/assets/...`.
 PREFIX_LIMIT_RAISED = 256
+S6_SLOT_PROBE_MARKER = "HA-ADDON-NO-S6-SLOTS-PATCHED"
 
 
 def read(path: Path) -> str:
@@ -220,6 +221,47 @@ def patch_prefix_length_limit(prefix_py: Path, text: str) -> bool:
     return False
 
 
+def patch_s6_slot_probe(service_manager_py: Path, text: str) -> bool:
+    """Keep ``hermes gateway start|stop|restart`` off the s6 slot path.
+
+    The container runs s6-overlay as PID 1, so Hermes sends those commands to
+    ``gateway-<profile>`` slots under ``/run/hermes-service``. The add-on
+    supervises its gateways itself and registers no slots, so every command
+    failed with ``no such gateway 'default'``. That includes the restart the
+    dashboard spawns as a separate ``hermes_cli.main`` process, which never
+    runs the add-on's launcher, so the probe has to change in the source.
+    Without the s6 dispatch Hermes restarts a gateway started with
+    ``--external-supervisor`` by exiting back to its supervisor.
+
+    A container that provides the slot directory keeps the s6 dispatch.
+    """
+    if not service_manager_py.is_file():
+        return False
+    if S6_SLOT_PROBE_MARKER in text:
+        return False
+    patched, count = re.subn(
+        r'^(\s*)return comm == "s6-svscan" and Path\("/run/s6/basedir"\)\.is_dir\(\)[ \t]*$',
+        lambda match: (
+            f'{match.group(1)}return (comm == "s6-svscan" and Path("/run/s6/basedir").is_dir()\n'
+            f'{match.group(1)}        and Path("/run/hermes-service").is_dir())'
+            f"  # {S6_SLOT_PROBE_MARKER}"
+        ),
+        text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if not count:
+        print(
+            "[run] WARNING: service_manager.py s6 probe changed upstream - "
+            "gateway restarts from the dashboard may fail with 'no such gateway'"
+        )
+        return False
+    if write_if_changed(service_manager_py, text, patched):
+        print("[run] Patched Hermes s6 probe: gateways are supervised by the add-on")
+        return True
+    return False
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print("usage: dashboard-patches.py SRC_DIR STATUS_FILE", file=sys.stderr)
@@ -232,6 +274,7 @@ def main() -> int:
     main_tsx = src / "web/src/main.tsx"
     vite = src / "web/vite.config.ts"
     prefix_py = src / "hermes_cli/dashboard_auth/prefix.py"
+    service_manager_py = src / "hermes_cli/service_manager.py"
 
     changed = False
     api_text = read(api)
@@ -245,6 +288,8 @@ def main() -> int:
         changed |= patch_legacy_router(main_tsx, read(main_tsx))
     changed |= ensure_vite_relative_base(vite, read(vite))
     changed |= patch_prefix_length_limit(prefix_py, read(prefix_py))
+    # Python-only: the web build does not depend on it, so it never sets `changed`.
+    patch_s6_slot_probe(service_manager_py, read(service_manager_py))
 
     status_file.write_text("changed" if changed else "")
     return 0

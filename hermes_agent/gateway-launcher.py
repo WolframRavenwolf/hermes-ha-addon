@@ -168,37 +168,6 @@ def _guard_gateway_config(gateway_config: Any, protected: dict[str, str]) -> Non
     gateway_config.load_gateway_config = load_protected_gateway_config
 
 
-_S6_GATEWAY_SCANDIR = Path("/run/hermes-service")
-
-
-def _disable_unregistered_s6_dispatch(
-    import_module: Any = importlib.import_module,
-    scandir: Path = _S6_GATEWAY_SCANDIR,
-) -> bool:
-    """Keep ``hermes gateway start|stop|restart`` off the s6 slot path.
-
-    The container runs s6-overlay as PID 1, so Hermes dispatches those commands
-    to ``gateway-<profile>`` slots under ``/run/hermes-service``. The add-on
-    supervises its gateways itself and never registers such slots, so every
-    dispatch failed with ``no such gateway 'default'``. Without the dispatch,
-    Hermes restarts a gateway started with ``--external-supervisor`` by exiting
-    back to its supervisor, which is what ``run.sh`` provides.
-
-    Returns True when the s6 probe was replaced. A Hermes without the probe or
-    service manager, or a container that does provide the slot directory, is left untouched.
-    """
-    if scandir.is_dir():
-        return False
-    try:
-        service_manager = import_module("hermes_cli.service_manager")
-    except Exception:  # a missing or mismatched Hermes must never stop the CLI from starting
-        return False
-    if not callable(getattr(service_manager, "_s6_running", None)):
-        return False
-    service_manager._s6_running = lambda: False
-    return True
-
-
 _STICKY_PROFILE_FILENAME = "active_profile"
 
 
@@ -329,7 +298,6 @@ def main() -> None:
 
     hermes_main = _import_fixed_profile_main()
     _remove_unsupported_external_supervisor()
-    _disable_unregistered_s6_dispatch()
 
     from gateway import config as gateway_config  # type: ignore[import-not-found]
 
