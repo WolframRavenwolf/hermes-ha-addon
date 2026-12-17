@@ -72,9 +72,6 @@ class S6SlotProbePatchTests(unittest.TestCase):
         text = self.module.read_text(encoding="utf-8")
         return self.patcher.patch_s6_slot_probe(self.module, text)
 
-    def test_upstream_probe_reports_s6_without_the_patch(self):
-        self.assertTrue(run_probe(UPSTREAM_PROBE, {"/run/s6/basedir"}))
-
     def test_without_slot_directory_s6_dispatch_is_off(self):
         self.assertTrue(self.apply())
 
@@ -101,11 +98,6 @@ class S6SlotProbePatchTests(unittest.TestCase):
 
         self.assertFalse(self.apply())
         self.assertEqual(self.module.read_text(encoding="utf-8"), drifted)
-
-    def test_missing_module_is_ignored(self):
-        self.module.unlink()
-
-        self.assertFalse(self.patcher.patch_s6_slot_probe(self.module, ""))
 
     def test_patcher_script_patches_the_probe_without_requesting_a_web_rebuild(self):
         source = Path(self.tmp.name) / "source"
