@@ -32,7 +32,8 @@ configuration:
     name: Enable Web Dashboard
     description: >-
       ⚠️ Enable web dashboard on direct HTTP/HTTPS ports (configured under Network below).
-      Set an access password to secure these ports.
+      Set an access password to secure these ports and use Hermes' native dashboard sign-in
+      (username hermes), including through Home Assistant ingress.
   enable_terminal:
     name: Enable Web Terminal
     description: >-
@@ -54,17 +55,22 @@ configuration:
   enable_webapp:
     name: Enable Hermes Webapp
     description: >-
-      ⚠️ Opt in to the Hermes Webapp (the Desktop workspace in a browser) on container port 9120.
-      Requires an access password. Map the port under Network and expose it only on a trusted
-      LAN/VPN/Tailscale path; use HTTPS, because microphone, clipboard and notifications need a
-      secure context. The bundle is built in the background on first start
+      ⚠️ Opt in to the powerful Hermes Webapp (the Desktop workspace in a browser).
+      Requires an access password. Open the landing page's Webapp link in a new tab through
+      ingress or /webapp/ on direct HTTP/HTTPS ports. The primary profile alone serves it.
+      Container port 9120 remains an optional Network mapping. Expose direct access only on a
+      trusted LAN/VPN/Tailscale path; use HTTPS, because microphone, clipboard and notifications
+      need a secure context. Authenticated users receive full agent control and accept that risk.
+      The bundle is built in the background on first start
       (~7 minutes and ~900 MB of build dependencies on a Raspberry Pi 4, capped to a 2 GB node heap
       and two threads; no retry until the next start if the build fails).
   access_password:
     name: Access Password
     description: >-
       ⚠️ Password for direct HTTP/HTTPS access. Username: hermes.
-      Also used as the server API key and Hermes Desktop password. Line breaks are rejected in every mode.
+      Also used for native Dashboard/Webapp sign-in, the server API key and Hermes Desktop password.
+      Native browser sign-in keeps a verified hash and signing secret per profile, with no plaintext in config.
+      Line breaks are rejected in every mode.
       When the API server is enabled, surrounding whitespace is ignored and the remaining value must
       contain at least 16 printable ASCII characters, cannot be a common placeholder, and cannot
       contain a single-quote or backslash character or dotenv interpolation syntax.

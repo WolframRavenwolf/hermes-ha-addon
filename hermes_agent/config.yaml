@@ -1,5 +1,5 @@
 name: Hermes Agent
-version: "1.3.16"
+version: "1.3.17"
 slug: hermes_agent
 description: "The self-improving AI agent built by Nous Research. Home Assistant add-on by Wolfram Ravenwolf."
 url: "https://github.com/WolframRavenwolf/hermes-ha-addon"
@@ -36,8 +36,8 @@ ports:
   9119/tcp: null
   9120/tcp: null
 ports_description:
-  8080/tcp: "HTTP: /hermes/ (agent) · /dashboard/ (web UI) · /terminal/ (shell) · /v1/ (OpenAI API)"
-  8443/tcp: "HTTPS: /hermes/ (agent) · /dashboard/ (web UI) · /terminal/ (shell) · /v1/ (OpenAI API) — TLS (self-signed cert)"
+  8080/tcp: "HTTP: /hermes/ (agent) · /dashboard/ (web UI) · /webapp/ (opt-in workspace) · /terminal/ (shell) · /v1/ (OpenAI API)"
+  8443/tcp: "HTTPS: /hermes/ (agent) · /dashboard/ (web UI) · /webapp/ (opt-in workspace) · /terminal/ (shell) · /v1/ (OpenAI API) - TLS (self-signed cert)"
   9119/tcp: "Hermes Desktop remote backend — opt-in; trusted LAN/VPN/Tailscale only"
   9120/tcp: "Hermes Webapp (Desktop workspace in the browser) — opt-in; trusted LAN/VPN/Tailscale only"
 options:

@@ -44,8 +44,8 @@ Add-on-level options are configured in the Home Assistant UI (Settings > Apps > 
 | `enable_terminal`     | `false`                                            | Enable web terminal on direct HTTP/HTTPS ports                                  |
 | `enable_api`          | `false`                                            | Enable the OpenAI-compatible API server; requires a non-placeholder access password of at least 16 safe ASCII characters |
 | `enable_desktop_backend` | `false`                                         | Enable the official Hermes Desktop remote backend on container port 9119        |
-| `enable_webapp`       | `false`                                            | Enable the Hermes Webapp (Desktop workspace in a browser) on container port 9120 |
-| `access_password`     |                                                    | Password for HTTP/HTTPS, API, and Hermes Desktop access (username: `hermes`); enabled API keys use printable ASCII excluding single-quote, backslash, and dotenv interpolation syntax |
+| `enable_webapp`       | `false`                                            | Enable the primary Hermes Webapp at /webapp/ through ingress and direct HTTP/HTTPS; optional direct port 9120 |
+| `access_password`     |                                                    | Password for HTTP/HTTPS, native Dashboard/Webapp sign-in, API, and Hermes Desktop access (username: `hermes`); enabled API keys use printable ASCII excluding single-quote, backslash, and dotenv interpolation syntax |
 | `env_vars`            | `OPENROUTER_API_KEY` (example)                     | Hermes `.env` variables; names must be shell-variable identifiers and values must be single-line |
 | `hermes_home`         | `.hermes`                                          | Single-profile mode: agent profile directory (relative to ~). Ignored if `profiles` is non-empty |
 | `profiles`            | `[]`                                               | Multi-profile mode: list of profile directories run concurrently. First entry is the primary |
@@ -110,7 +110,7 @@ hermes gateway setup  # Configure messaging platforms
 
 The add-on is accessible via the **Home Assistant Sidebar** (landing page with embedded terminal, mode switching, and status display) and, optionally, via direct URLs. Replace `homeassistant.local` with your Home Assistant hostname or IP.
 
-Direct HTTP/HTTPS access requires `enable_dashboard` (**Enable Web Dashboard**), `enable_terminal` (**Enable Web Terminal**), and/or `enable_api` (**Enable API Server**) in the add-on configuration. Set an **Access Password** to secure these ports (username: `hermes`). The separate Hermes Desktop backend requires `enable_desktop_backend`, an access password, and an explicit host-port mapping for container port 9119 under **Network**. The Hermes Webapp likewise requires `enable_webapp`, the same access password, and a mapping for container port 9120.
+Direct HTTP/HTTPS access requires at least one of `enable_dashboard` (**Enable Web Dashboard**), `enable_terminal` (**Enable Web Terminal**), `enable_api` (**Enable API Server**) or `enable_webapp` (**Enable Hermes Webapp**) in the add-on configuration. Set an **Access Password** to secure these ports (username: `hermes`). On modern Hermes, the Dashboard also uses native sign-in with these credentials through ingress and direct ports. The separate Hermes Desktop backend requires `enable_desktop_backend`, an access password, and an explicit host-port mapping for container port 9119 under **Network**. The Webapp requires `enable_webapp` and the same access password; its `/webapp/` nginx route works without mapping port 9120.
 
 ### Web Terminal & Dashboard
 
@@ -118,8 +118,39 @@ Direct HTTP/HTTPS access requires `enable_dashboard` (**Enable Web Dashboard**),
 | ---------------------------------------------- | ------------------------------------------------------------------------ |
 | `https://homeassistant.local:8443/hermes/`     | Hermes Agent (starts hermes, crash drops to shell)                       |
 | `https://homeassistant.local:8443/dashboard/`  | Web dashboard (config, API keys, sessions, analytics, logs)              |
+| `https://homeassistant.local:8443/webapp/`     | Primary Desktop workspace in a new tab (requires `enable_webapp`)       |
 | `https://homeassistant.local:8443/terminal/`   | Shell terminal (non-login shell -- plain shell, hermes not auto-started) |
 | `https://homeassistant.local:8443/cert/ca.crt` | CA certificate download (for trusting self-signed HTTPS)                 |
+
+In the browser terminals (sidebar or direct access), newly generated tmux
+configurations keep mouse scrolling enabled but stop tmux's right-click menus
+from overlapping the browser's context menu. Terminal apps can still receive
+ordinary right-clicks when they request mouse events. On Windows and Linux,
+hold **Shift** while dragging to select terminal text for browser copy without
+turning off tmux mouse mode.
+
+Upgrades leave the existing `/config/.tmux.conf` untouched. To opt in on an
+existing installation, back up that file **inside the add-on**, then add:
+
+```tmux
+unbind-key -n MouseDown3Pane
+unbind-key -n MouseDown3Status
+unbind-key -n MouseDown3StatusLeft
+unbind-key -n M-MouseDown3Pane
+unbind-key -n M-MouseDown3Status
+unbind-key -n M-MouseDown3StatusLeft
+run-shell 'tmux unbind-key -n MouseDown3Empty 2>/dev/null || true'
+run-shell 'tmux unbind-key -n M-MouseDown3Empty 2>/dev/null || true'
+```
+
+Fresh tmux servers read the file at startup. To reload the entire file without
+restarting, run these commands inside the add-on:
+`tmux -L terminal-hermes source-file /config/.tmux.conf` and
+`tmux -L hermes-hermes source-file /config/.tmux.conf` for the default profile's
+running servers (replace the final `hermes` with the profile name for a named
+profile). To restore the stock tmux menus, remove those lines and let the tmux
+servers start afresh at the next add-on restart. Reloading the file alone does
+not restore previously removed bindings.
 
 ### Hermes Desktop remote backend
 
@@ -141,15 +172,17 @@ Clients that cannot run the native Desktop app (Intel Macs, phones, tablets) can
 
 1. Set a strong `access_password`.
 2. Enable `enable_webapp`.
-3. Under the add-on's **Network** settings, map container port `9120` to the host port you want to use (normally `9120`).
-4. Start the add-on after saving the options. The add-on writes the listener settings before the first gateway starts, so no additional restart is needed.
-5. Open `http://homeassistant.local:9120` and sign in with username `hermes` and the configured access password.
+3. Start the add-on after saving the options. The add-on writes the listener settings before the first gateway starts, so no additional restart is needed.
+4. Open the landing page's **Webapp** link. It opens the primary workspace at `./webapp/` in a new tab through HA ingress or direct nginx access. Direct HTTPS is `https://homeassistant.local:8443/webapp/`; enabling the Webapp alone enables those nginx listeners.
+5. Sign in with username `hermes` and the configured access password. For a separate direct listener, optionally map container port `9120` under **Network** and open `http://homeassistant.local:9120`.
+
+Upstream Webapp CSP sets `frame-ancestors 'none'`, so the workspace cannot run inside the sidebar iframe. The new-tab link preserves the HA ingress path and leaves the profile switcher controlling the existing Hermes, Dashboard and Terminal frames. No secondary-profile Webapp route is exposed.
 
 The gateway of the primary profile serves the Webapp; no extra process runs. The build needs a Hermes checkout that provides `hermes webapp --build-only`: with an older retained checkout the add-on stops startup with a fatal message instead of serving an unbuildable UI, consistent with the Desktop backend's runtime check. On first start the bundle is built in the background — roughly 7 minutes and 900 MB of build dependencies on a Raspberry Pi 4, measured with that node heap and thread cap and without other load on the system. The build is capped to `--max-old-space-size=2048` and two build threads (an explicit value you already set is kept), because Hermes' source build applies no limits of its own and has no build timeout; its native bundler (rolldown) parallelizes through rayon, which reads `RAYON_NUM_THREADS`. The build runs without the add-on's access password and without the Supervisor tokens, but it inherits the keys of the profile's own `.env`, because the Hermes CLI loads that file when it starts. The port answers only once the build finished; progress is in the primary profile's `logs/webapp-build.log` (normally `/config/.hermes/logs/webapp-build.log`). Later starts only verify the build receipt and rebuild only when it is invalidated.
 
 If the background build fails — no network, no disk space — nothing retries until the next add-on start: the port stays unavailable and the log above holds the error. A failed rebuild of an existing bundle also marks it stale, so the listener refuses the outdated UI instead of serving it until the next successful build. Check the log before reporting the feature as broken.
 
-The Webapp is the documented Desktop workspace, so it carries the same powerful, full agent control as the Desktop backend. Enable it only when you accept that risk, and expose it only on a trusted LAN, VPN, or Tailscale path. Do not publish port 9120 directly to the internet. Use HTTPS (for example through a reverse proxy or Tailscale) where you need microphone, clipboard, or notification features, because browsers require a secure context for them. Only the primary profile gets the Webapp; additional profiles keep their own gateway without it. The add-on owns `webapp.enabled`, `webapp.host` and `webapp.port` in the primary profile's `config.yaml`: it writes them from the option on every start while the option is on, and clears `webapp.enabled` when the option is switched off; other keys in the `webapp` block are left untouched. Neither the password hash nor the signing secret is a config value: the add-on keeps both in the primary profile's home as `.ha-webapp-auth` (mode 0600, no plaintext) and reuses them while the configured password still verifies and the secret is still a valid 32-byte key, so browser sessions survive an add-on restart and end when `access_password` changes or the stored state is damaged. The add-on's option is reasserted, not guaranteed: the gateway launcher restores its sign-in values after every profile environment load and once more at the gateway-config boundary, and drops a plaintext `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` from the process environment (not from the file). That reassert is not atomic with Hermes' plugin discovery, so under a forced overlap a competing `HERMES_DASHBOARD_BASIC_AUTH_*` entry in the primary profile's `.env` can win for that one gateway process; keep those keys out of that file while `enable_webapp` is on.
+The Webapp is the documented Desktop workspace, so it carries the same powerful, full agent control as the Desktop backend. Enable it only when you accept that risk, and expose it only on a trusted LAN, VPN, or Tailscale path. Do not publish port 9120 directly to the internet. Use HTTPS (for example through a reverse proxy or Tailscale) where you need microphone, clipboard, or notification features, because browsers require a secure context for them. Only the primary profile gets the Webapp; additional profiles keep their own gateway without it. The add-on owns `webapp.enabled`, `webapp.host` and `webapp.port` in the primary profile's `config.yaml`: it writes them from the option on every start while the option is on, and clears `webapp.enabled` when the option is switched off; other keys in the `webapp` block are left untouched. Neither the password hash nor the signing secret is a config value: the add-on keeps both in the primary profile's home as `.ha-webapp-auth` (mode 0600, no plaintext) and reuses them while the configured password still verifies and the secret is still a valid 32-byte key, so browser sessions survive an add-on restart and end when `access_password` changes or the stored state is damaged. Each add-on-managed Dashboard uses the same state helper in its own profile home when native Basic auth is available and `access_password` is nonblank. The primary Dashboard and Webapp reuse one prepared state. The Dashboard launcher makes its username, password hash and signing secret available only during synchronous auth-provider discovery, removes browser-auth variables after every profile environment load and keeps unrelated child processes free of those credentials. Profile `.env` files remain unchanged. The gateway launcher separately preserves the primary Webapp's sign-in values through gateway configuration. Keep the bundled `basic` auth plugin enabled; `hermes plugins enable basic` restores it if you disabled it.
 
 ### OpenAI-compatible API
 
@@ -223,15 +256,15 @@ The add-on will use existing certificates and never overwrite them.
 
 Authentication layers differ by access path:
 
-- **Home Assistant Ingress** (sidebar): protected by Home Assistant's own session auth. All services — Hermes, Terminal, Dashboard — are reachable once you're logged in to HA.
-- **Direct HTTP/HTTPS Ports** (8080/8443): two-layer auth protects the web UIs.
-  1. **Basic Auth** (username `hermes`, password = `access_password`) gates the landing page, Terminal, and Dashboard HTML.
-  2. **Session Token** (ephemeral, rotates on every add-on restart) gates dashboard API calls. The token is injected into the dashboard HTML on load — only clients who successfully loaded the page via Basic Auth ever see it. Requests to `/dashboard/api/*` without a matching Bearer token return 401. Only `/dashboard/api/status` is public (it mirrors Hermes' own whitelist and powers the landing page health indicator). If the dashboard process is restarted without restarting the add-on, the nginx-side token cache goes stale — restart the add-on to re-sync.
+- **Home Assistant Ingress** (sidebar): protected by Home Assistant's session auth. Modern Dashboard and opt-in Webapp access also require Hermes' native sign-in when `access_password` is set. The Webapp opens in a new tab because upstream CSP forbids framing.
+- **Direct HTTP/HTTPS Ports** (8080/8443): nginx Basic auth (username `hermes`, password = `access_password`) protects the enabled browser service routes, including native Dashboard API and WebSocket routes and `/webapp/`. The landing page, certificate download and nginx liveness remain public.
+- **Native Dashboard sessions**: modern Hermes uses its bundled Basic-auth provider, HttpOnly cookies and a verified scrypt hash plus a random signing secret persisted per profile as `.ha-webapp-auth` (0600). The primary Dashboard and Webapp reuse that profile's prepared state, with separate upstream cookie prefixes. Native mode never scrapes HTML session tokens or injects Bearer credentials. To engage Hermes' mandatory gate, each modern standalone Dashboard binds on all container interfaces; no host port maps these per-profile listeners, nginx reaches them over loopback, and every protected request still requires native authentication. No arbitrary non-loopback peer is added to Hermes' trusted proxies. Direct HTTP/HTTPS forward their own scheme; ingress accepts only exact lower-case `http` or `https` from HA's forwarded scheme header and otherwise falls back to its own scheme. Keep the internal ingress listener behind Home Assistant.
+- **Legacy Dashboard fallback**: older Hermes checkouts without the bundled provider, or installs without a nonblank `access_password`, retain the ephemeral session-token path. The old upstream Dashboard embeds that token in its HTML; nginx uses the acquired token for API calls and direct-port guards. The add-on does not inject a token into HTML. If no token is exposed, Dashboard routes fail closed with guidance to set `access_password` or inspect the logs. Legacy `/dashboard/api/status` stays public; a separate Dashboard process restart requires an add-on restart to refresh nginx's token cache.
 - **OpenAI-compatible API** (`/v1/*` except `/v1/health`): Bearer token authentication. The `access_password` doubles as the API key and is sent in the standard Authorization header. `/v1/health` is public liveness and sends no credential; use `/v1/models` to verify authentication.
 - **Gateway configuration authority**: the gateway launcher preserves Hermes' normal profile, external-secret, and managed-environment reloads, then reasserts the add-on-owned profile home, disabled multiplex setting, foreground-supervision controls, and `API_SERVER_HOST`, `API_SERVER_PORT`, `API_SERVER_ENABLED`, and `API_SERVER_KEY` values after every load. At the final gateway-config boundary it again disables Hermes profile multiplexing and either removes the API platform or enables it with the add-on-owned host, port, and key. Each add-on-managed gateway slot also masks a sticky interactive `active_profile` selection independently of the installed Hermes revision; runtimes with native supervised-child support receive that signal as defense in depth. The add-on supervises each gateway through a per-slot subreaper/process-group leader and a separate environment-empty, fail-fast logger child. The long-lived slot supervisor clean-reexecs with only non-secret locale/path state and passes the complete original gateway environment to the child through an anonymous unlinked file descriptor. The supervisor and logger bind themselves to the original `run.sh` parent; TERM/INT remain blocked across the clean reexec until the post-reexec handlers and parent check are active, and `run.sh` does not treat slot startup as complete until that ready handshake succeeds. A durable log-file open or write error terminates that logger and triggers a controlled restart. The slot supervisor adopts session-detached background subprocesses, applies bounded TERM/KILL cleanup, and reaps them before reporting clean containment. It logs the gateway's actual exit status, returns success only after the owned descendant set is empty, and makes an unsafe or unproven supervisor exit container-fatal instead of starting an overlapping replacement, so PID ownership, descendants, log draining, restart, and shutdown remain explicitly owned by the add-on.
 - **Hermes Desktop backend** (`:9119` when enabled and mapped): Hermes Basic-auth login using username `hermes` and `access_password`. This endpoint exposes the full Desktop backend contract, including chat, WebSockets, PTY, events, profiles, and agent control. It is disabled and unmapped by default. Enabling it is an explicit risk decision; keep it on a trusted LAN/VPN/Tailscale path and do not expose it directly to the internet.
 
-- **Hermes Webapp** (`:9120` when enabled and mapped): the same Basic-auth sign-in against the dashboard gate, username `hermes` and `access_password`. An exact scrypt hash of the password is handed to the primary gateway through its environment — neither the plaintext nor a hash is written to `config.yaml`; the verified scrypt hash and the signing secret are kept in the profile home as `.ha-webapp-auth` (mode 0600) and reused while `access_password` still verifies, so browser sessions survive gateway and add-on restarts. Disabled and unmapped by default; treat it like the Desktop backend.
+- **Hermes Webapp** (`/webapp/` through ingress/direct nginx when enabled, or optional mapped `:9120`): the same Basic-auth sign-in against the dashboard gate, username `hermes` and `access_password`. An exact scrypt hash of the password is handed to the primary gateway through its environment — neither the plaintext nor a hash is written to `config.yaml`; the verified scrypt hash and the signing secret are kept in the profile home as `.ha-webapp-auth` (mode 0600) and reused while `access_password` still verifies, so browser sessions survive gateway and add-on restarts. Disabled and unmapped by default; treat it like the Desktop backend.
 
 If you expose direct ports to the internet, place a network-perimeter gate (firewall, VPN, reverse proxy with stronger auth) in front — Basic Auth alone is not brute-force resistant.
 
@@ -242,7 +275,7 @@ Five service families in a Debian Bookworm container:
 1. **Hermes Gateway** (`hermes gateway run`) -- persistent AI agent daemon with OpenAI-compatible API server and messaging platform connectors. Logs visible in the Home Assistant add-on log and in `~/.hermes/logs/gateway.log`.
 2. **Hermes Dashboard** (`hermes dashboard`) -- browser-based management UI (FastAPI + React) for config, API keys, sessions, analytics, logs, cron jobs, and skills.
 3. **ttyd** (×2 per profile) -- web terminals backed by persistent tmux sessions (`hermes-<name>` + `terminal-<name>`)
-4. **nginx** -- HTTP, HTTPS, and Home Assistant ingress proxy routing to dashboard + terminal + API. Multi-profile setups serve `/profile/<name>/...` for non-primary profiles.
+4. **nginx** -- HTTP, HTTPS, and Home Assistant ingress proxy routing to dashboard + terminal + API + the opt-in primary Webapp. Multi-profile setups serve `/profile/<name>/...` for non-primary profiles.
 5. **Hermes Desktop backend** (`hermes serve`, optional) -- official root-level HTTP/WebSocket backend on container port 9119, using the primary Hermes machine root and Basic-auth login.
 6. **Hermes Webapp listener** (optional) -- the primary gateway additionally serves the browser-hosted Desktop workspace on container port 9120 whenever `webapp.enabled` is set; the add-on writes that setting from the `enable_webapp` option.
 

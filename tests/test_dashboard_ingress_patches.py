@@ -133,6 +133,8 @@ def render_nginx_fragment(*, server_kind: str, profiles=None, flags=None) -> str
     enable_api = flags.get("enable_api", "true")
     enable_dashboard = flags.get("enable_dashboard", "true")
     dashboard_available = flags.get("dashboard_available", "true")
+    dashboard_native_auth = flags.get("dashboard_native_auth", "false")
+    enable_webapp = flags.get("enable_webapp", "false")
 
     dirs = " ".join(f'"{d}"' for d, _, _ in profiles)
     names = " ".join(f'"{n}"' for _, n, _ in profiles)
@@ -156,6 +158,8 @@ def render_nginx_fragment(*, server_kind: str, profiles=None, flags=None) -> str
         DASHBOARD_PORTS=({ports_dash})
         DASHBOARD_TOKENS=({tokens})
         DASHBOARD_AVAILABLE="{dashboard_available}"
+        DASHBOARD_NATIVE_AUTH="{dashboard_native_auth}"
+        ENABLE_WEBAPP="{enable_webapp}"
         ENABLE_TERMINAL="{enable_terminal}"
         ENABLE_API="{enable_api}"
         ENABLE_DASHBOARD="{enable_dashboard}"
