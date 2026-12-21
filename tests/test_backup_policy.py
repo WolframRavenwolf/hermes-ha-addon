@@ -33,7 +33,7 @@ EXPECTED_BACKUP_EXCLUDE = [
     ".npm",
     ".hermes/hermes-agent/.build",
     ".hermes/cache/pnpm",
-    "**/bot-desktop",
+    "**/bot-desktop/browser-profile",
 ]
 
 
@@ -112,6 +112,10 @@ class BackupManifestTests(unittest.TestCase):
             "legacy-flat custom HERMES_HOME Agent Screen browser profile": (
                 "/config/research/bot-desktop/browser-profile/Default/Cookies"
             ),
+            "profile named bot-desktop Agent Screen browser profile": (
+                "/config/.hermes/profiles/bot-desktop/bot-desktop/"
+                "browser-profile/Default/Cookies"
+            ),
         }
         for label, path in excluded_paths.items():
             with self.subTest(label=label, path=path):
@@ -128,6 +132,18 @@ class BackupManifestTests(unittest.TestCase):
             "source git": "/config/.hermes/hermes-agent/.git/objects/aa/object",
             "built webapp bundle": "/config/.hermes/hermes-agent/apps/desktop/dist-webapp/index.html",
             "profile config": "/config/.hermes/config.yaml",
+            "named profile named bot-desktop config": (
+                "/config/.hermes/profiles/bot-desktop/config.yaml"
+            ),
+            "named profile named bot-desktop memory": (
+                "/config/.hermes/profiles/bot-desktop/memories/MEMORY.md"
+            ),
+            "unrelated directory named bot-desktop": (
+                "/config/projects/bot-desktop/README.md"
+            ),
+            "unrelated browser profile in bot-desktop directory": (
+                "/config/projects/bot-desktop/chrome-profile/Default/Cookies"
+            ),
             "profile environment": "/config/.hermes/.env",
             "profile auth": "/config/.hermes/auth.json",
             "state database": "/config/.hermes/state.db",
@@ -239,6 +255,7 @@ class BackupDocumentationTests(unittest.TestCase):
             "user-managed tools",
             "agent screen",
             "excluded from backups",
+            "sign in again after restore",
             "remain backed up",
         ):
             with self.subTest(phrase=phrase):
@@ -248,6 +265,21 @@ class BackupDocumentationTests(unittest.TestCase):
             "excluded paths are regenerated during startup",
             backup_section,
         )
+
+    def test_readme_keeps_chromium_sandbox_limitation_explicit(self):
+        readme = README.read_text().lower()
+        sandbox_section = readme.split(
+            "### agent screen chromium sandbox limitation", 1
+        )[1]
+        sandbox_section = sandbox_section.split("\n### ", 1)[0]
+        for phrase in (
+            "--no-sandbox",
+            "renderer sandbox",
+            "upstream hermes runtime",
+            "keep agent screen disabled",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, sandbox_section)
 
     def test_v1_3_2_changelog_records_backup_reconstruction_and_retention(self):
         release = CHANGELOG.read_text().split("## [1.3.2] - 2026-08-27", 1)[1]
