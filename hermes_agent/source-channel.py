@@ -28,7 +28,7 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 # Files run.sh's dashboard patcher may rewrite; it re-applies them after updates.
 DASHBOARD_PATCH_PATHS = ("web/src/lib/api.ts", "web/src/plugins/usePlugins.ts", "web/src/main.tsx",
                          "web/vite.config.ts", "hermes_cli/dashboard_auth/prefix.py",
-                         "hermes_cli/service_manager.py")
+                         "hermes_cli/gateway.py")
 DASHBOARD_PATCHERS = (Path("/usr/local/bin/hermes-dashboard-patches"),
                       Path(__file__).with_name("dashboard-patches.py"))
 
