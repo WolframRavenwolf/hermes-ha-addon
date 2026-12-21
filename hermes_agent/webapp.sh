@@ -112,6 +112,23 @@ webapp_cli() {
 }
 
 
+# The Webapp listens on `::` (dual-stack) when the container has IPv6, so a
+# client that reaches the published port over IPv6 is answered. Without IPv6 -
+# no /proc/net/if_inet6, no address on it, or net.ipv6.conf.all.disable_ipv6=1 -
+# binding `::` would fail or leave the listener unreachable, so fall back to
+# `0.0.0.0`, which is the pre-IPv6 behaviour. The paths are overridable for tests.
+webapp_listen_host() {
+    local if_inet6="${WEBAPP_IF_INET6:-/proc/net/if_inet6}"
+    local disable="${WEBAPP_IPV6_DISABLE_FILE:-/proc/sys/net/ipv6/conf/all/disable_ipv6}"
+    if [ -s "$if_inet6" ] \
+        && [ "$(cat "$disable" 2>/dev/null || echo 0)" != "1" ]; then
+        printf '%s' "::"
+    else
+        printf '%s' "0.0.0.0"
+    fi
+}
+
+
 webapp_configure() {
     local home="$1"
     local hermes="${VENV_DIR:-}/bin/hermes"
@@ -148,15 +165,17 @@ webapp_configure() {
         return 0
     fi
 
+    local host
+    host=$(webapp_listen_host)
     # host and port are read once, when the gateway starts; the add-on
     # therefore writes both before the first gateway and never restarts it.
     if ! webapp_cli "$home" config set --force webapp.enabled true >/dev/null \
-        || ! webapp_cli "$home" config set --force webapp.host :: >/dev/null \
+        || ! webapp_cli "$home" config set --force webapp.host "$host" >/dev/null \
         || ! webapp_cli "$home" config set --force webapp.port "$WEBAPP_PORT" >/dev/null; then
         echo "[webapp] FATAL: could not write the webapp settings to $home/config.yaml" >&2
         return 1
     fi
-    echo "[webapp] Listening on [::]:${WEBAPP_PORT} (config.yaml in $home)"
+    echo "[webapp] Listening on ${host}:${WEBAPP_PORT} (config.yaml in $home)"
 }
 
 

@@ -169,6 +169,14 @@ class WebappLibraryTestCase(unittest.TestCase):
             env=merged,
         )
 
+    def ipv6_env(self, present: bool, disabled: bool = False) -> dict[str, str]:
+        """Point the IPv6 probe at fixtures instead of the host's /proc."""
+        if_inet6 = self.root / "if_inet6"
+        if_inet6.write_text("00000000000000000000000000000001 01 80 10 80 lo\n" if present else "")
+        disable = self.root / "disable_ipv6"
+        disable.write_text("1\n" if disabled else "0\n")
+        return {"WEBAPP_IF_INET6": str(if_inet6), "WEBAPP_IPV6_DISABLE_FILE": str(disable)}
+
     def raw_calls(self) -> list[str]:
         return [line for line in self.record.read_text().splitlines() if line]
 
@@ -221,7 +229,7 @@ class ConfigureTests(WebappLibraryTestCase):
     def test_enabled_writes_listener_settings_before_the_gateway_starts(self) -> None:
         result = self.run_lib(
             f'ENABLE_WEBAPP=true\nwebapp_configure {shlex.quote(str(self.home))}\n',
-            env={"FAKE_SECRET": "existing-secret"},
+            env={"FAKE_SECRET": "existing-secret", **self.ipv6_env(True)},
         )
 
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -235,6 +243,22 @@ class ConfigureTests(WebappLibraryTestCase):
         )
         # The signing secret is a credential: it must not land in config.yaml.
         self.assertNotIn("dashboard.basic_auth", "\n".join(self.calls()))
+
+    def test_listener_falls_back_to_ipv4_when_ipv6_is_unavailable(self) -> None:
+        for label, env in (
+            ("no addresses", self.ipv6_env(False)),
+            ("disabled by sysctl", self.ipv6_env(True, disabled=True)),
+            ("no /proc/net/if_inet6", {"WEBAPP_IF_INET6": str(self.root / "missing")}),
+        ):
+            with self.subTest(label):
+                self.record.write_text("")
+                result = self.run_lib(
+                    f'ENABLE_WEBAPP=true\nwebapp_configure {shlex.quote(str(self.home))}\n',
+                    env=env,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("config set --force webapp.host 0.0.0.0", self.calls())
+                self.assertNotIn("config set --force webapp.host ::", self.calls())
 
     def test_auth_state_passes_the_password_on_stdin_and_returns_both_lines(self) -> None:
         result = self.run_lib(

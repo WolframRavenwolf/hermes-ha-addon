@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import ipaddress
 import os
 from pathlib import Path
 import sys
@@ -34,6 +35,48 @@ _AUTH_ENV_KEYS = (
     "HERMES_DASHBOARD_BASIC_AUTH_SECRET",
 )
 _AUTH_PASSWORD_ENV = "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD"
+
+
+# A Webapp listener bound to `::` is dual-stack: an IPv4 client arrives as the
+# IPv4-mapped peer `::ffff:a.b.c.d`. uvicorn's trusted-proxy check compares
+# parsed addresses, and `::ffff:10.0.0.1` != `10.0.0.1`, so a trusted IPv4 proxy
+# would stop being trusted: X-Forwarded-Proto is ignored and cookies lose the
+# Secure flag behind an HTTPS proxy. Adding the mapped form of every trusted
+# IPv4 entry restores the match without trusting any additional host.
+_FORWARDED_ENV = "FORWARDED_ALLOW_IPS"
+_FORWARDED_DEFAULT = "127.0.0.1"  # uvicorn's own default
+
+
+def _with_mapped_ipv4(value: str) -> str:
+    entries = [item.strip() for item in value.split(",") if item.strip()]
+    if "*" in entries:
+        return value
+    result = list(entries)
+    for entry in entries:
+        try:
+            if "/" in entry:
+                net = ipaddress.ip_network(entry, strict=False)
+                if net.version != 4:
+                    continue
+                mapped = f"::ffff:{net.network_address}/{96 + net.prefixlen}"
+            else:
+                addr = ipaddress.ip_address(entry)
+                if addr.version != 4:
+                    continue
+                mapped = f"::ffff:{addr}"
+        except ValueError:
+            continue  # hostnames and unix sockets stay literal
+        if mapped not in result:
+            result.append(mapped)
+    return ",".join(result)
+
+
+def _widen_forwarded_allow_ips() -> None:
+    """Idempotently add IPv4-mapped forms to the trusted-proxy list."""
+    current = os.environ.get(_FORWARDED_ENV)
+    if current is None or not current.strip():
+        current = _FORWARDED_DEFAULT
+    os.environ[_FORWARDED_ENV] = _with_mapped_ipv4(current)
 
 
 def _code_contains_external_supervisor(code: CodeType) -> bool:
@@ -150,6 +193,7 @@ def _guard_gateway_config(gateway_config: Any, protected: dict[str, str]) -> Non
         # Last point before the auth providers are discovered: a config or env
         # reader inside this load must not leave a foreign sign-in setting.
         _reapply_protected(protected)
+        _widen_forwarded_allow_ips()
         config.multiplex_profiles = False
         api_server = gateway_config.Platform.API_SERVER
         if not enabled:
@@ -302,6 +346,7 @@ def main() -> None:
     from gateway import config as gateway_config  # type: ignore[import-not-found]
 
     _guard_gateway_config(gateway_config, protected)
+    _widen_forwarded_allow_ips()
 
     hermes_main()
 
