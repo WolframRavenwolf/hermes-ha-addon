@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 import sys
 
@@ -29,6 +30,44 @@ def install_gateway_lifecycle_guard(app) -> None:
     app.user_middleware.append(app.user_middleware.pop(0))
 
 
+def _install_managed_dashboard_auth(helpers, protected: dict[str, str]) -> None:
+    """Expose add-on credentials only while bundled auth providers register."""
+    from hermes_cli import env_loader, plugins
+
+    auth_keys = (*helpers._AUTH_ENV_KEYS, helpers._AUTH_PASSWORD_ENV)
+    original_load = env_loader.load_hermes_dotenv
+    original_discover = plugins.discover_plugins
+    discovery_depth = 0
+
+    def scrub_auth_environment() -> None:
+        for key in auth_keys:
+            os.environ.pop(key, None)
+
+    def load_for_current_phase(*args, **kwargs):
+        try:
+            return original_load(*args, **kwargs)
+        finally:
+            if discovery_depth:
+                helpers._reapply_protected(protected)
+            else:
+                scrub_auth_environment()
+
+    def discover_with_managed_auth(*args, **kwargs):
+        nonlocal discovery_depth
+        discovery_depth += 1
+        helpers._reapply_protected(protected)
+        try:
+            return original_discover(*args, **kwargs)
+        finally:
+            discovery_depth -= 1
+            if not discovery_depth:
+                scrub_auth_environment()
+
+    env_loader.load_hermes_dotenv = load_for_current_phase
+    plugins.discover_plugins = discover_with_managed_auth
+    scrub_auth_environment()
+
+
 def main() -> None:
     script = Path(__file__).absolute()
     installed = script.with_name("hermes-gateway-launcher.py")
@@ -45,6 +84,10 @@ def main() -> None:
     if "--isolated" not in sys.argv[1:]:
         sys.argv.append("--isolated")
     helpers._activate_pm_dependencies()
+    protected = {}
+    helpers._capture_auth_values(protected)
+    if protected:
+        _install_managed_dashboard_auth(helpers, protected)
     hermes_main = helpers._import_fixed_profile_main()
     from hermes_cli.web_server import app
 

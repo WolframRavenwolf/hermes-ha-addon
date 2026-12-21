@@ -13,8 +13,21 @@ MENU_KEYS = (
     "MouseDown3Pane",
     "MouseDown3Status",
     "MouseDown3StatusLeft",
+    "MouseDown3Empty",
     "M-MouseDown3Pane",
+    "M-MouseDown3Status",
+    "M-MouseDown3StatusLeft",
+    "M-MouseDown3Empty",
 )
+BOOKWORM_KEYS = (
+    "MouseDown3Pane",
+    "MouseDown3Status",
+    "MouseDown3StatusLeft",
+    "M-MouseDown3Pane",
+    "M-MouseDown3Status",
+    "M-MouseDown3StatusLeft",
+)
+OPTIONAL_NEW_KEYS = ("MouseDown3Empty", "M-MouseDown3Empty")
 
 
 def scaffold(home):
@@ -38,8 +51,14 @@ class TmuxConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lines = scaffold(Path(tmp)).read_text().splitlines()
             self.assertIn("set -g mouse on", lines)
-            for key in MENU_KEYS:
+            for key in BOOKWORM_KEYS:
                 self.assertIn(f"unbind-key -n {key}", lines)
+            for key in OPTIONAL_NEW_KEYS:
+                self.assertIn(
+                    f"run-shell 'tmux unbind-key -n {key} 2>/dev/null || true'",
+                    lines,
+                )
+                self.assertNotIn(f"unbind-key -n {key}", lines)
 
     def test_existing_user_configuration_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:

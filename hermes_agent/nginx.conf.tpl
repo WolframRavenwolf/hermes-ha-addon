@@ -29,6 +29,14 @@ http {
         '' close;
     }
 
+    # Only the HA ingress listener consumes the trusted proxy's scheme header.
+    # Reject lists and unknown values; direct listeners pin their own scheme.
+    map $http_x_forwarded_proto $ingress_forwarded_proto {
+        default $scheme;
+        ~^http$ http;
+        ~^https$ https;
+    }
+
 %%UPSTREAMS%%
 %%DASHBOARD_MAPS%%
 
@@ -36,6 +44,7 @@ http {
     server {
         listen %%INGRESS_PORT%%;
         server_name _;
+        set $hermes_external_scheme $ingress_forwarded_proto;
 
         location = / {
             root /var/www;

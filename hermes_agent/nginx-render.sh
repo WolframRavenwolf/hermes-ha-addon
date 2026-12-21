@@ -8,7 +8,7 @@
 #   TTYD_HERMES_PORTS[]     TTYD_TERMINAL_PORTS[]    API_PORTS[]
 #   DASHBOARD_PORTS[]       DASHBOARD_TOKENS[]
 #   ENABLE_TERMINAL         ENABLE_API               ENABLE_DASHBOARD
-#   DASHBOARD_AVAILABLE
+#   DASHBOARD_AVAILABLE    DASHBOARD_NATIVE_AUTH    ENABLE_WEBAPP
 #
 # Nothing here mutates global state. Safe to source repeatedly.
 # ─────────────────────────────────────────────────────────────────────
@@ -38,11 +38,24 @@ emit_dashboard_maps() {
     }
 MAP
     done
+    if [ "${ENABLE_WEBAPP:-false}" = true ]; then
+        cat <<MAP
+    map \$http_x_forwarded_prefix \$webapp_proxy_prefix {
+        default "\$http_x_forwarded_prefix/webapp";
+        "" "/webapp";
+    }
+    map \$http_x_ingress_path \$webapp_forwarded_prefix {
+        default "\$http_x_ingress_path/webapp";
+        "" \$webapp_proxy_prefix;
+    }
+MAP
+    fi
 }
 
 emit_token_maps() {
     local i token
     [ "${DASHBOARD_AVAILABLE:-true}" = "true" ] || return 0
+    [ "${DASHBOARD_NATIVE_AUTH:-false}" = true ] && return 0
     for i in "${!PROFILE_DIRS[@]}"; do
         token="${DASHBOARD_TOKENS[$i]}"
         cat <<TOK
@@ -59,11 +72,8 @@ TOK
 # server_kind: ingress | http | https
 emit_profile_locations() {
     local server_kind="$1"
-    local proto_header=""
+    local proto_header='proxy_set_header X-Forwarded-Proto $hermes_external_scheme;'
     local auth_off=""
-    case "$server_kind" in
-        https) proto_header='proxy_set_header X-Forwarded-Proto https;' ;;
-    esac
     case "$server_kind" in
         http|https) auth_off='%%AUTH_BASIC_OFF%%' ;;
     esac
@@ -83,10 +93,50 @@ emit_profile_locations() {
         fi
     fi
 
-    local i prefix token token_guard
+    local i prefix token token_guard dashboard_auth_off dashboard_authorization dashboard_prefix dashboard_host dashboard_origin
+    if [ "${ENABLE_WEBAPP:-false}" = true ]; then
+        local webapp_prefix='"/webapp"'
+        local webapp_redirect="/webapp/"
+        if [ "$server_kind" = ingress ]; then
+            webapp_prefix='$webapp_forwarded_prefix'
+            webapp_redirect='$webapp_forwarded_prefix/'
+        fi
+        cat <<WLOC
+        # The primary gateway alone owns the Webapp listener.
+        location = /webapp { return 302 ${webapp_redirect}; }
+        location /webapp/ {
+            proxy_pass http://127.0.0.1:9120/;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade \$http_upgrade;
+            proxy_set_header Connection \$connection_upgrade;
+            proxy_set_header Host \$http_host;
+            proxy_set_header X-Forwarded-Host \$http_host;
+            proxy_set_header X-Forwarded-Prefix ${webapp_prefix};
+            ${proto_header}
+            proxy_set_header X-Real-IP \$remote_addr;
+            proxy_buffering off;
+            proxy_read_timeout 3600s;
+            proxy_send_timeout 3600s;
+        }
+WLOC
+    fi
     for i in "${!PROFILE_DIRS[@]}"; do
         prefix="${PROFILE_PATH_PREFIX[$i]}"
         token="${DASHBOARD_TOKENS[$i]}"
+        dashboard_auth_off="$auth_off"
+        dashboard_authorization="proxy_set_header Authorization \"Bearer ${token}\";"
+        dashboard_prefix="\$dashboard_forwarded_prefix_${i}"
+        dashboard_host="127.0.0.1"
+        dashboard_origin='"http://127.0.0.1"'
+        if [ "$server_kind" != ingress ]; then
+            dashboard_prefix="\"${prefix}/dashboard\""
+        fi
+        if [ "${DASHBOARD_NATIVE_AUTH:-false}" = true ]; then
+            dashboard_auth_off=""
+            dashboard_authorization=""
+            dashboard_host="\$http_host"
+            dashboard_origin="\$http_origin"
+        fi
 
         if [ "$show_terminal" = "true" ]; then
             # Compressed input can stall in ttyd 1.7.7 with libwebsockets 4.1.6
@@ -167,38 +217,38 @@ DHEAD
         # Public health endpoint — landing-page status indicator calls this
         # unauthenticated. Mirrors Hermes' own _PUBLIC_API_PATHS whitelist.
         location = ${prefix}/dashboard/api/status {
-            ${auth_off}
+            ${dashboard_auth_off}
             proxy_pass http://hermes_dashboard_${i}/api/status;
             proxy_http_version 1.1;
-            proxy_set_header Host 127.0.0.1;
-            proxy_set_header X-Forwarded-Host \$host;
-            proxy_set_header X-Forwarded-Prefix \$dashboard_forwarded_prefix_${i};
+            proxy_set_header Host ${dashboard_host};
+            proxy_set_header X-Forwarded-Host \$http_host;
+            proxy_set_header X-Forwarded-Prefix ${dashboard_prefix};
             proxy_set_header X-Real-IP \$remote_addr;
             ${proto_header}
-            proxy_set_header Authorization "Bearer ${token}";
+            ${dashboard_authorization}
             proxy_buffering off;
         }
 DSTATUS
             fi
             token_guard=""
-            if [ "$server_kind" != "ingress" ]; then
+            if [ "$server_kind" != "ingress" ] && [ "${DASHBOARD_NATIVE_AUTH:-false}" != true ]; then
                 token_guard="if (\$dashboard_token_ok_${i} = 0) { return 401; }"
             fi
             cat <<DAPI
         location ${prefix}/dashboard/api/ {
-            ${auth_off}
+            ${dashboard_auth_off}
             ${token_guard}
             proxy_pass http://hermes_dashboard_${i}/api/;
             proxy_http_version 1.1;
             proxy_set_header Upgrade \$http_upgrade;
             proxy_set_header Connection \$connection_upgrade;
-            proxy_set_header Origin "http://127.0.0.1";
-            proxy_set_header Host 127.0.0.1;
-            proxy_set_header X-Forwarded-Host \$host;
-            proxy_set_header X-Forwarded-Prefix \$dashboard_forwarded_prefix_${i};
+            proxy_set_header Origin ${dashboard_origin};
+            proxy_set_header Host ${dashboard_host};
+            proxy_set_header X-Forwarded-Host \$http_host;
+            proxy_set_header X-Forwarded-Prefix ${dashboard_prefix};
             proxy_set_header X-Real-IP \$remote_addr;
             ${proto_header}
-            proxy_set_header Authorization "Bearer ${token}";
+            ${dashboard_authorization}
             proxy_buffering off;
             proxy_read_timeout 300s;
             proxy_send_timeout 300s;
@@ -207,9 +257,9 @@ DSTATUS
         location ${prefix}/dashboard/ {
             proxy_pass http://hermes_dashboard_${i}/;
             proxy_http_version 1.1;
-            proxy_set_header Host 127.0.0.1;
-            proxy_set_header X-Forwarded-Host \$host;
-            proxy_set_header X-Forwarded-Prefix \$dashboard_forwarded_prefix_${i};
+            proxy_set_header Host ${dashboard_host};
+            proxy_set_header X-Forwarded-Host \$http_host;
+            proxy_set_header X-Forwarded-Prefix ${dashboard_prefix};
             proxy_set_header X-Real-IP \$remote_addr;
             ${proto_header}
             proxy_buffering off;

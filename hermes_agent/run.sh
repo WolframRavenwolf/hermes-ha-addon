@@ -763,6 +763,11 @@ unbind-key -n MouseDown3Pane
 unbind-key -n MouseDown3Status
 unbind-key -n MouseDown3StatusLeft
 unbind-key -n M-MouseDown3Pane
+unbind-key -n M-MouseDown3Status
+unbind-key -n M-MouseDown3StatusLeft
+# Bookworm's tmux 3.3a does not know the Empty events added later.
+run-shell 'tmux unbind-key -n MouseDown3Empty 2>/dev/null || true'
+run-shell 'tmux unbind-key -n M-MouseDown3Empty 2>/dev/null || true'
 TMUX
     echo "[run] Created default .tmux.conf"
 fi
@@ -789,7 +794,7 @@ fi
 
 # nginx htpasswd (shared)
 if [ -n "$ACCESS_PASSWORD" ]; then
-    echo "hermes:$(openssl passwd -apr1 "$ACCESS_PASSWORD")" > /etc/nginx/.htpasswd
+    echo "hermes:$(printf '%s\n' "$ACCESS_PASSWORD" | openssl passwd -apr1 -stdin)" > /etc/nginx/.htpasswd
     echo "[run] Access password set (API key + nginx basic auth)"
 else
     rm -f /etc/nginx/.htpasswd
@@ -843,6 +848,55 @@ if "$VENV_DIR/bin/python" -c "from hermes_cli.web_server import start_server" 2>
     DASHBOARD_AVAILABLE="true"
 fi
 
+# Modern Hermes keeps credentials out of HTML. Use its bundled provider when
+# present; retained older checkouts keep their ephemeral-token proxy contract.
+prepare_dashboard_auth() {
+    DASHBOARD_NATIVE_AUTH=false
+    DASHBOARD_PASSWORD_HASHES=()
+    DASHBOARD_AUTH_SECRETS=()
+    WEBAPP_PASSWORD_HASH=""
+    WEBAPP_AUTH_SECRET=""
+    if [ -n "${ACCESS_PASSWORD//[[:space:]]/}" ] \
+        && [ -f "$SRC_DIR/plugins/dashboard_auth/basic/__init__.py" ]; then
+        DASHBOARD_NATIVE_AUTH=true
+    fi
+    local i state password_hash secret home
+    for i in "${!PROFILE_DIRS[@]}"; do
+        if { [ "$DASHBOARD_NATIVE_AUTH" = true ] && [ "$DASHBOARD_AVAILABLE" = true ]; } \
+            || { [ "$i" = 0 ] && [ "$ENABLE_WEBAPP" = true ]; }; then
+            home="${PROFILE_HOMES[$i]}"
+            state=$(webapp_auth_state "$home") || return 1
+            { IFS= read -r password_hash; IFS= read -r secret; } <<< "$state"
+            case "$password_hash" in
+                scrypt\$*) ;;
+                *) echo "[run] FATAL: could not hash access_password for browser sign-in" >&2; return 1 ;;
+            esac
+            if [ -z "$secret" ]; then
+                echo "[run] FATAL: could not prepare the browser signing secret" >&2
+                return 1
+            fi
+            DASHBOARD_PASSWORD_HASHES[$i]="$password_hash"
+            DASHBOARD_AUTH_SECRETS[$i]="$secret"
+        fi
+    done
+    if [ "$ENABLE_WEBAPP" = true ]; then
+        WEBAPP_PASSWORD_HASH="${DASHBOARD_PASSWORD_HASHES[0]}"
+        WEBAPP_AUTH_SECRET="${DASHBOARD_AUTH_SECRETS[0]}"
+    fi
+}
+
+# Called only in the dashboard child, so no sign-in secrets leak to siblings.
+dashboard_auth_environment() {
+    local i="$1"
+    [ "${DASHBOARD_NATIVE_AUTH:-false}" = true ] || return 0
+    unset HERMES_DASHBOARD_BASIC_AUTH_PASSWORD
+    export HERMES_DASHBOARD_BASIC_AUTH_USERNAME="hermes"
+    export HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH="${DASHBOARD_PASSWORD_HASHES[$i]}"
+    export HERMES_DASHBOARD_BASIC_AUTH_SECRET="${DASHBOARD_AUTH_SECRETS[$i]}"
+}
+
+prepare_dashboard_auth || exit 1
+
 if [ -n "$ACCESS_PASSWORD" ]; then
     AUTH_BASIC_ON='auth_basic "Hermes Agent"; auth_basic_user_file /etc/nginx/.htpasswd;'
     AUTH_BASIC_OFF='auth_basic off;'
@@ -881,7 +935,7 @@ source "$NGINX_RENDER_LIB"
 render_nginx_config() {
     # Render ports config if any direct-port service enabled
     local include_ports
-    if [ "$ENABLE_DASHBOARD" = "true" ] || [ "$ENABLE_TERMINAL" = "true" ] || [ "$ENABLE_API" = "true" ]; then
+    if [ "$ENABLE_DASHBOARD" = "true" ] || [ "$ENABLE_TERMINAL" = "true" ] || [ "$ENABLE_API" = "true" ] || [ "$ENABLE_WEBAPP" = "true" ]; then
         cp /etc/nginx/nginx-ports.conf.tpl /etc/nginx/ports.conf
         emit_token_maps | substitute_marker /etc/nginx/ports.conf '%%DASHBOARD_TOKEN_MAPS%%'
         emit_profile_locations http | substitute_marker /etc/nginx/ports.conf '%%HTTP_PROFILE_LOCATIONS%%'
@@ -954,6 +1008,7 @@ render_landing_page() {
         -e "s|%%SHOW_DASHBOARD%%|${SHOW_DASHBOARD}|g" \
         -e "s|%%SHOW_DASHBOARD_PORTS%%|${SHOW_DASHBOARD_PORTS}|g" \
         -e "s|%%SHOW_API%%|${SHOW_API}|g" \
+        -e "s|%%SHOW_WEBAPP%%|${ENABLE_WEBAPP}|g" \
         -e "s|%%PROFILES_JSON%%|${profiles_json_esc}|g" \
         /var/www/landing.html
 }
@@ -1013,6 +1068,7 @@ start_gateway_for_profile() {
         # travels in the environment, so neither config.yaml nor the gateway
         # ever holds the plaintext, like the Desktop backend.
         if [ "$i" = "0" ] && [ "$ENABLE_WEBAPP" = "true" ]; then
+            unset HERMES_DASHBOARD_BASIC_AUTH_PASSWORD
             export HERMES_DASHBOARD_BASIC_AUTH_USERNAME="hermes"
             export HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH="$WEBAPP_PASSWORD_HASH"
             export HERMES_DASHBOARD_BASIC_AUTH_SECRET="$WEBAPP_AUTH_SECRET"
@@ -1122,6 +1178,8 @@ start_dashboard_for_profile() {
     local home="${PROFILE_HOMES[$i]}"
     local name="${PROFILE_NAMES[$i]}"
     local port="${DASHBOARD_PORTS[$i]}"
+    local host="127.0.0.1"
+    [ "${DASHBOARD_NATIVE_AUTH:-false}" = true ] && host="0.0.0.0"
 
     if [ "$DASHBOARD_AVAILABLE" != "true" ]; then
         echo "[run] [$name] Dashboard: not available (web_server module not found)"
@@ -1131,16 +1189,17 @@ start_dashboard_for_profile() {
     (
         cd "$home"
         export HERMES_HOME="$home"
+        dashboard_auth_environment "$i"
         # A real script survives PM's interpreter handback; its import-time
         # profile mask keeps this exact assigned home even with sticky selection.
-        exec "$VENV_DIR/bin/python" /usr/local/lib/hermes-dashboard-launcher.py dashboard --host 127.0.0.1 --port "${port}" --skip-build --no-open
+        exec "$VENV_DIR/bin/python" /usr/local/lib/hermes-dashboard-launcher.py dashboard --host "$host" --port "${port}" --skip-build --no-open
     ) &
     DASHBOARD_PIDS[$i]=$!
     echo "[run] [$name] Dashboard PID: ${DASHBOARD_PIDS[$i]}"
 }
 
-# Read the dashboard's ephemeral session token from a running dashboard.
-# The dashboard generates a random token on each start and embeds it in index.html.
+# Legacy fallback only: read the ephemeral token exposed by older dashboards.
+# Modern native-auth dashboards keep their session credentials out of HTML.
 inject_dashboard_token_for_profile() {
     local i="$1"
     local name="${PROFILE_NAMES[$i]}"
@@ -1149,6 +1208,8 @@ inject_dashboard_token_for_profile() {
     if [ "$DASHBOARD_AVAILABLE" != "true" ]; then
         return
     fi
+    # Native login uses HttpOnly sessions; never scrape or inject HTML tokens.
+    [ "${DASHBOARD_NATIVE_AUTH:-false}" = true ] && return 0
     echo "[run] [$name] Waiting for dashboard token..."
     local token=""
     for attempt in $(seq 1 30); do
@@ -1162,7 +1223,7 @@ inject_dashboard_token_for_profile() {
         fi
     done
     if [ -z "$token" ]; then
-        echo "[run] [$name] Warning: dashboard token unavailable after 30 attempts; dashboard routes will be disabled"
+        echo "[run] [$name] Warning: dashboard token unavailable after 30 attempts; dashboard routes disabled. Set access_password for modern Hermes sign-in, or check the dashboard logs."
         return 1
     fi
     # shellcheck disable=SC2034  # consumed by emit_token_maps / emit_profile_locations in nginx-render.sh
@@ -1374,26 +1435,6 @@ configure_profile_topology "$VENV_DIR/bin/python" "$VENV_DIR/bin/hermes"
 # at startup. Write both before the first gateway so no restart is needed.
 webapp_configure "${PROFILE_HOMES[0]}" || exit 1
 webapp_warn_if_basic_auth_disabled "${PROFILE_HOMES[0]}"
-WEBAPP_PASSWORD_HASH=""
-WEBAPP_AUTH_SECRET=""
-if [ "$ENABLE_WEBAPP" = "true" ]; then
-    WEBAPP_AUTH_STATE=$(webapp_auth_state "${PROFILE_HOMES[0]}") || {
-        echo "[run] FATAL: could not prepare the Webapp sign-in state" >&2
-        exit 1
-    }
-    { IFS= read -r WEBAPP_PASSWORD_HASH; IFS= read -r WEBAPP_AUTH_SECRET; } <<< "$WEBAPP_AUTH_STATE"
-    case "$WEBAPP_PASSWORD_HASH" in
-        scrypt\$*) ;;
-        *)
-            echo "[run] FATAL: could not hash access_password for the Webapp sign-in" >&2
-            exit 1
-            ;;
-    esac
-    if [ -z "$WEBAPP_AUTH_SECRET" ]; then
-        echo "[run] FATAL: could not create the Webapp signing secret" >&2
-        exit 1
-    fi
-fi
 # Only the primary gateway serves the Webapp. A profile that was primary before
 # a reorder would otherwise keep its own listener enabled and collide on the
 # published port.
@@ -1456,7 +1497,7 @@ for i in "${!PROFILE_DIRS[@]}"; do
     echo "   API:       ${BASE_URL}${prefix}/v1/"
 done
 [ "$ENABLE_DESKTOP_BACKEND" = "true" ] && echo " Desktop:    container port ${DESKTOP_BACKEND_PORT} (use the Home Assistant Network host port)"
-[ "$ENABLE_WEBAPP" = "true" ] && echo " Webapp:     container port ${WEBAPP_PORT} (map it under Network; builds in the background)"
+[ "$ENABLE_WEBAPP" = "true" ] && echo " Webapp:     ${BASE_URL}/webapp/ (also optional container port ${WEBAPP_PORT}; builds in the background)"
 echo "─────────────────────────────────────────────"
 
 # ── Section 12: Supervisor loop ──────────────────────────────────────
