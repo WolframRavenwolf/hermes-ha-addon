@@ -161,6 +161,21 @@ class ProfileResolutionTests(unittest.TestCase):
         self.assertEqual(rows[0]["home"], f"{home}/.hermes/profiles/primary")
         self.assertEqual(rows[1]["home"], f"{home}/.hermes/profiles/team/finance")
 
+    def test_slash_profile_home_may_equal_old_backup_exclusion_suffix(self):
+        res = _run_resolve({"profiles": ["bot-desktop/browser-profile"]})
+        home = res["home"]
+        self.assertEqual(
+            res["rows"][0]["home"],
+            f"{home}/.hermes/profiles/bot-desktop/browser-profile",
+        )
+
+    def test_custom_profiles_base_profile_home_may_equal_old_backup_suffix(self):
+        res = _run_resolve(
+            {"profiles": ["browser-profile"]}, profiles_base="bot-desktop"
+        )
+        home = res["home"]
+        self.assertEqual(res["rows"][0]["home"], f"{home}/bot-desktop/browser-profile")
+
     def test_profiles_base_empty_disables_prefix(self):
         """Empty PROFILES_BASE preserves the pre-feature layout (`/config/<name>`)."""
         res = _run_resolve({"profiles": ["amy"]}, profiles_base="")
@@ -831,6 +846,29 @@ class RenderedConfigTests(unittest.TestCase):
             result.returncode, 0,
             f"nginx -t rejected rendered config:\n{combined}"
         )
+
+
+class StaleAgentScreenLeaseTests(unittest.TestCase):
+    def test_clears_leases_only_under_resolved_profile_homes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home_a = root / "profiles" / "alpha"
+            home_b = root / "bot-desktop" / "browser-profile"
+            unrelated = root / "projects" / "bot-desktop"
+            for home in (home_a, home_b, unrelated):
+                (home / "bot-desktop").mkdir(parents=True)
+                (home / "bot-desktop" / "lease.json").write_text("stale")
+            script = textwrap.dedent(f"""
+                set -euo pipefail
+                source {shlex.quote(str(PROFILE_INIT_LIB))}
+                PROFILE_HOMES=({shlex.quote(str(home_a))} {shlex.quote(str(home_b))})
+                clear_stale_bot_desktop_leases
+            """)
+            result = subprocess.run([BASH, "-c", script], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((home_a / "bot-desktop" / "lease.json").exists())
+            self.assertFalse((home_b / "bot-desktop" / "lease.json").exists())
+            self.assertTrue((unrelated / "bot-desktop" / "lease.json").is_file())
 
 
 if __name__ == "__main__":

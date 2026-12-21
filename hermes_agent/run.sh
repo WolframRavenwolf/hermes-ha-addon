@@ -229,6 +229,7 @@ mkdir -p "$NODE_DIR/lib" "$GO_DIR/bin" "$CERTS_DIR"
 for i in "${!PROFILE_DIRS[@]}"; do
     mkdir -p "${PROFILE_HOMES[$i]}"
 done
+clear_stale_bot_desktop_leases || exit 1
 
 # Go
 export GOPATH="$GO_DIR"

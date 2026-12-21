@@ -33,7 +33,6 @@ EXPECTED_BACKUP_EXCLUDE = [
     ".npm",
     ".hermes/hermes-agent/.build",
     ".hermes/cache/pnpm",
-    "**/bot-desktop/browser-profile",
 ]
 
 
@@ -97,25 +96,6 @@ class BackupManifestTests(unittest.TestCase):
             ),
             "cache": "/config/.cache/uv/archive-v0/package",
             "npm cache": "/config/.npm/_cacache/content-v2/package",
-            "Agent Screen browser profile": (
-                "/config/.hermes/bot-desktop/browser-profile/Default/Cookies"
-            ),
-            "Agent Screen browser login database": (
-                "/config/.hermes/bot-desktop/browser-profile/Default/Login Data"
-            ),
-            "named profile Agent Screen browser profile": (
-                "/config/.hermes/profiles/amy/bot-desktop/browser-profile/Default/Cookies"
-            ),
-            "custom HERMES_HOME Agent Screen browser profile": (
-                "/config/custom/profiles/research/bot-desktop/browser-profile/Default/Login Data"
-            ),
-            "legacy-flat custom HERMES_HOME Agent Screen browser profile": (
-                "/config/research/bot-desktop/browser-profile/Default/Cookies"
-            ),
-            "profile named bot-desktop Agent Screen browser profile": (
-                "/config/.hermes/profiles/bot-desktop/bot-desktop/"
-                "browser-profile/Default/Cookies"
-            ),
         }
         for label, path in excluded_paths.items():
             with self.subTest(label=label, path=path):
@@ -137,6 +117,15 @@ class BackupManifestTests(unittest.TestCase):
             ),
             "named profile named bot-desktop memory": (
                 "/config/.hermes/profiles/bot-desktop/memories/MEMORY.md"
+            ),
+            "slash profile home equal to browser-profile suffix": (
+                "/config/.hermes/profiles/bot-desktop/browser-profile/config.yaml"
+            ),
+            "custom-base slash profile home equal to browser-profile suffix": (
+                "/config/bot-desktop/browser-profile/state.db"
+            ),
+            "Agent Screen browser login state retained for now": (
+                "/config/.hermes/bot-desktop/browser-profile/Default/Cookies"
             ),
             "unrelated directory named bot-desktop": (
                 "/config/projects/bot-desktop/README.md"
@@ -254,8 +243,8 @@ class BackupDocumentationTests(unittest.TestCase):
             "hermes lsp install",
             "user-managed tools",
             "agent screen",
-            "excluded from backups",
-            "sign in again after restore",
+            "does not exclude agent screen browser-profile paths",
+            "browser sessions require reauthentication after restore",
             "remain backed up",
         ):
             with self.subTest(phrase=phrase):
