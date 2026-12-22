@@ -161,6 +161,21 @@ class ProfileResolutionTests(unittest.TestCase):
         self.assertEqual(rows[0]["home"], f"{home}/.hermes/profiles/primary")
         self.assertEqual(rows[1]["home"], f"{home}/.hermes/profiles/team/finance")
 
+    def test_slash_profile_home_may_equal_old_backup_exclusion_suffix(self):
+        res = _run_resolve({"profiles": ["bot-desktop/browser-profile"]})
+        home = res["home"]
+        self.assertEqual(
+            res["rows"][0]["home"],
+            f"{home}/.hermes/profiles/bot-desktop/browser-profile",
+        )
+
+    def test_custom_profiles_base_profile_home_may_equal_old_backup_suffix(self):
+        res = _run_resolve(
+            {"profiles": ["browser-profile"]}, profiles_base="bot-desktop"
+        )
+        home = res["home"]
+        self.assertEqual(res["rows"][0]["home"], f"{home}/bot-desktop/browser-profile")
+
     def test_profiles_base_empty_disables_prefix(self):
         """Empty PROFILES_BASE preserves the pre-feature layout (`/config/<name>`)."""
         res = _run_resolve({"profiles": ["amy"]}, profiles_base="")

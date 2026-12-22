@@ -4,6 +4,18 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
+## [1.3.18] - 2026-12-22
+
+### Added
+- Package TigerVNC, Xfce and the supporting X11 utilities used by Hermes Agent Screen on both supported architectures. Agent Screen remains on-demand; ordinary Browser Automation stays headless by default.
+
+### Security
+- Keep Agent Screen browser profiles, cookies and login sessions in Home Assistant backups rather than applying an ownership-blind suffix exclusion that could omit complete valid Hermes profiles. Treat backup archives as sensitive credentials. Human-control leases are also preserved because externally placed screens can survive an add-on restart; a stale local lease can be released explicitly with `hermes computer-use screen stop --force`.
+- Document that Hermes currently launches Chromium with `--no-sandbox` as root or in Docker. The add-on does not add another sandbox bypass, but a fully sandboxed Agent Screen requires an upstream runtime change or supported non-root execution model.
+
+### Verification
+- Static and unittest verification against official Hermes v1.0.8. No add-on image, Agent Screen session or Home Assistant Supervisor backup/restore test was performed.
+
 ## [1.3.17] - 2026-12-21
 
 ### Fixed

@@ -298,7 +298,13 @@ Inside the add-on container, `~` is `/config`. That path is the add-on's private
 
 Home Assistant backups exclude only rebuildable Hermes runtime dependencies and caches: the shared Python venv, project and dashboard `node_modules`, each profile's generated LSP runtimes, `.cache`, and `.npm`. The shared runtime dependencies are regenerated during startup, while caches repopulate when needed. LSP packages are reinstalled automatically on first LSP use when auto-install is enabled; with a manual install strategy, run `hermes lsp install <server-id>`. The first start or first LSP use after a restore can therefore be slower and network-dependent while dependencies are downloaded again.
 
-Canonical source and profile state remain backed up, including local source changes, configuration, credentials, state databases, sessions, memories, skills, plugins, and secrets. User-managed tools and browser profiles/login state also remain backed up, including Homebrew, global npm, Go, Bun, certificates, and shell configuration.
+Canonical source and profile state remain backed up, including local source changes, configuration, credentials, state databases, sessions, memories, skills, plugins, and secrets. User-managed tools and browser profiles/login state remain backed up, including Homebrew, global npm, Go, Bun, certificates, shell configuration, and Agent Screen state. Agent Screen backups can therefore contain active cookies and login sessions; protect backup archives as sensitive credentials. Restored sessions may remain authenticated until they expire or are revoked. The add-on does not exclude Agent Screen browser-profile paths: suffix-based exclusions can collide with valid Hermes profile homes. A future ownership-anchored privacy design is tracked separately. If a retained human-control lease becomes stale after a restore or local screen restart, run `hermes computer-use screen stop --force` for the affected profile before starting the screen again.
+
+### Agent Screen Chromium sandbox limitation
+
+Agent Screen itself remains on-demand and ordinary Browser Automation stays headless by default. However, the current Hermes Chromium launcher automatically adds `--no-sandbox` when it runs as root or detects Docker. This disables Chromium renderer sandboxing in those environments. Home Assistant add-ons run in a container as root, so this applies to both Agent Screen's persistent browser and Hermes-launched Chromium in this add-on today. Packaging TigerVNC/Xfce does not change that launcher policy.
+
+This add-on intentionally does not add a sandbox-bypass flag of its own. A fully sandboxed Agent Screen requires an upstream Hermes runtime change (or a supported non-root container execution model). Until then, operators whose policy forbids `--no-sandbox` should keep Agent Screen disabled in this add-on.
 
 From the HAOS host or Samba, look for the `addon_configs` share/folder. The host-side path usually looks like this:
 
@@ -351,7 +357,7 @@ Directories are created lazily during startup. If `/config/.hermes/hermes-agent`
 Pre-installed at build time:
 
 - **Languages**: Go 1.26, Node.js 22, Python 3.11
-- **Browser**: Chromium, agent-browser
+- **Browser**: Chromium, agent-browser, Agent Screen (TigerVNC + minimal Xfce)
 - **Dev tools**: bat, bc, fd-find, gh (GitHub CLI), git, htop, jq, moreutils, nano, ripgrep, tree, vim, yq
 - **Graphics**: ghostscript, imagemagick
 - **Media**: ffmpeg
