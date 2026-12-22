@@ -244,7 +244,9 @@ class BackupDocumentationTests(unittest.TestCase):
             "user-managed tools",
             "agent screen",
             "does not exclude agent screen browser-profile paths",
-            "browser sessions require reauthentication after restore",
+            "active cookies and login sessions",
+            "restored sessions may remain authenticated",
+            "hermes computer-use screen stop --force",
             "remain backed up",
         ):
             with self.subTest(phrase=phrase):

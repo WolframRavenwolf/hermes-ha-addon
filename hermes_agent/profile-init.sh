@@ -133,20 +133,6 @@ resolve_profiles() {
 # Hermes versions with standalone-profile support treat homes directly below a
 # `profiles` directory as named profiles. Keep older revisions untouched, and
 # use the supporting revision's config writer before any gateway starts.
-clear_stale_bot_desktop_leases() {
-  local home lease
-  for home in "${PROFILE_HOMES[@]}"; do
-    lease="$home/bot-desktop/lease.json"
-    if [ -f "$lease" ]; then
-      rm -f -- "$lease" || {
-        echo "[profile-init] FATAL: could not clear stale Agent Screen lease '$lease'" >&2
-        return 1
-      }
-      echo "[profile-init] Cleared stale Agent Screen lease for '$home'"
-    fi
-  done
-}
-
 configure_profile_topology() {
   local hermes_python="$1"
   local hermes_cli="$2"
