@@ -517,15 +517,17 @@ class RunScriptWiringTests(unittest.TestCase):
             'export HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH="$WEBAPP_PASSWORD_HASH"', body
         )
         self.assertNotIn("HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=", self.script)
-        self.assertNotIn("HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH", self.script[:start])
+        dashboard = self.script[self.script.index("start_dashboard_for_profile() {"):]
+        self.assertIn('dashboard_auth_environment "$i"', dashboard)
 
     def test_credentials_are_prepared_once_before_the_gateways(self) -> None:
-        prepared = self.script.index('WEBAPP_AUTH_STATE=$(webapp_auth_state "${PROFILE_HOMES[0]}"')
+        prepared = self.script.index("\nprepare_dashboard_auth || exit 1")
         first_gateway = self.script.index('for i in "${!PROFILE_DIRS[@]}"; do\n    start_gateway_signal_safe')
 
         self.assertLess(prepared, first_gateway)
-        self.assertIn('case "$WEBAPP_PASSWORD_HASH" in', self.script)
-        self.assertIn("scrypt", self.script)
+        self.assertEqual(self.script.count('state=$(webapp_auth_state "$home")'), 1)
+        self.assertIn('WEBAPP_PASSWORD_HASH="${DASHBOARD_PASSWORD_HASHES[0]}"', self.script)
+        self.assertIn('WEBAPP_AUTH_SECRET="${DASHBOARD_AUTH_SECRETS[0]}"', self.script)
         self.assertIn('export HERMES_DASHBOARD_BASIC_AUTH_SECRET="$WEBAPP_AUTH_SECRET"', self.script)
 
     def test_former_primary_profiles_are_cleared(self) -> None:

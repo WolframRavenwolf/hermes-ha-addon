@@ -4,6 +4,31 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
+## [1.3.18] - 2026-12-22
+
+### Added
+- Package TigerVNC, Xfce and the supporting X11 utilities used by Hermes Agent Screen on both supported architectures. Agent Screen remains on-demand; ordinary Browser Automation stays headless by default.
+
+### Security
+- Keep Agent Screen browser profiles, cookies and login sessions in Home Assistant backups rather than applying an ownership-blind suffix exclusion that could omit complete valid Hermes profiles. Treat backup archives as sensitive credentials. Human-control leases are also preserved because externally placed screens can survive an add-on restart; a stale local lease can be released explicitly with `hermes computer-use screen stop --force`.
+- Document that Hermes currently launches Chromium with `--no-sandbox` as root or in Docker. The add-on does not add another sandbox bypass, but a fully sandboxed Agent Screen requires an upstream runtime change or supported non-root execution model.
+
+### Verification
+- Static and unittest verification against official Hermes v1.0.8. No add-on image, Agent Screen session or Home Assistant Supervisor backup/restore test was performed.
+
+## [1.3.17] - 2026-12-21
+
+### Fixed
+- Restore modern Dashboard access (#83) through Hermes' bundled Basic-auth provider when `access_password` is set, using username `hermes`. Prepare the existing verified scrypt hash and random signing secret once per profile before launching services; the primary Dashboard and Webapp reuse that profile's `.ha-webapp-auth` state. The Dashboard launcher makes these values available only during synchronous auth-provider discovery, removes all browser-auth variables after each profile environment load and keeps unrelated child processes free of the hash, secret and plaintext while leaving profile `.env` files unchanged. Native mode uses cookie sessions without HTML token scraping, nginx token guards or injected Bearer credentials. Retained older Hermes checkouts and passwordless installs keep the ephemeral-token fallback; a missing token disables Dashboard routes with guidance to set `access_password`.
+- Preserve native cookie prefixes, profile routes, WebSocket upgrades and direct nginx Basic auth. Forward a bounded external scheme: direct HTTP/HTTPS use their own scheme, while ingress accepts only exact lower-case `http`/`https` from the HA proxy and otherwise uses its own scheme. Modern standalone Dashboards bind inside the container on all interfaces solely to engage Hermes' mandatory auth gate; no host port maps those profile listeners, nginx reaches them over loopback, and no broader trusted-proxy allowlist is configured. Legacy token-mode Dashboards stay loopback-only.
+
+### Added
+- Expose the opt-in primary Webapp at `/webapp/` through ingress and direct nginx HTTP/HTTPS, including when it is the only direct service enabled (#77). Strip the mount on proxying to `127.0.0.1:9120` and preserve the external prefix, host, scheme and WebSockets. The landing page opens it in a new tab because upstream CSP forbids framing. Keep `enable_webapp` off and port 9120 unmapped by default; direct mapped 9120 remains available.
+- Include contributor PR #78, which stops forwarding WebSocket extension offers to ttyd to avoid compressed-input stalls, and PR #79, which preserves browser context menus in fresh tmux configurations.
+
+### Verification
+- Focused local RED/GREEN tests and shell/static checks only. No add-on container, browser or Home Assistant Supervisor verification was performed for this candidate.
+
 ## [1.3.16] - 2026-12-08
 
 ### Added

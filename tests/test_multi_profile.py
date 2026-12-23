@@ -161,6 +161,21 @@ class ProfileResolutionTests(unittest.TestCase):
         self.assertEqual(rows[0]["home"], f"{home}/.hermes/profiles/primary")
         self.assertEqual(rows[1]["home"], f"{home}/.hermes/profiles/team/finance")
 
+    def test_slash_profile_home_may_equal_old_backup_exclusion_suffix(self):
+        res = _run_resolve({"profiles": ["bot-desktop/browser-profile"]})
+        home = res["home"]
+        self.assertEqual(
+            res["rows"][0]["home"],
+            f"{home}/.hermes/profiles/bot-desktop/browser-profile",
+        )
+
+    def test_custom_profiles_base_profile_home_may_equal_old_backup_suffix(self):
+        res = _run_resolve(
+            {"profiles": ["browser-profile"]}, profiles_base="bot-desktop"
+        )
+        home = res["home"]
+        self.assertEqual(res["rows"][0]["home"], f"{home}/bot-desktop/browser-profile")
+
     def test_profiles_base_empty_disables_prefix(self):
         """Empty PROFILES_BASE preserves the pre-feature layout (`/config/<name>`)."""
         res = _run_resolve({"profiles": ["amy"]}, profiles_base="")
@@ -703,6 +718,23 @@ class RenderedConfigTests(unittest.TestCase):
             text = (out / name).read_text()
             self.assertNotIn("/profile/", text, f"unexpected /profile/ in {name}")
 
+    def test_only_ttyd_locations_strip_websocket_extension_offers(self):
+        profiles = self._two_profiles()
+        out = self._render(profiles=profiles)
+        directive = 'proxy_set_header Sec-WebSocket-Extensions "";'
+        for name, listeners in (("nginx.conf", 1), ("ports.conf", 2)):
+            text = (out / name).read_text()
+            for index, (_, _, prefix) in enumerate(profiles):
+                for route in ("hermes", "terminal"):
+                    with self.subTest(file=name, prefix=prefix, route=route):
+                        blocks = text.split(f"location {prefix}/{route}/ {{")[1:]
+                        self.assertEqual(len(blocks), listeners)
+                        for body in blocks:
+                            block = body.split("\n        }", 1)[0]
+                            self.assertIn(f"proxy_pass http://ttyd_{route}_{index};", block)
+                            self.assertEqual(block.count(directive), 1)
+            self.assertEqual(text.count(directive), listeners * len(profiles) * 2)
+
     def test_disabled_features_strip_direct_port_locations(self):
         out = self._render(
             profiles=self._two_profiles(),
@@ -712,14 +744,17 @@ class RenderedConfigTests(unittest.TestCase):
         )
         ports_conf = (out / "ports.conf").read_text()
         # Direct ports must not expose service routes when their flags are off.
-        self.assertNotIn("location /hermes/", ports_conf)
         self.assertNotIn("location /v1/", ports_conf)
         self.assertNotIn("location /dashboard/", ports_conf)
         # Ingress always carries them, regardless of direct-port flags.
         nginx_conf = (out / "nginx.conf").read_text()
-        self.assertIn("location /hermes/", nginx_conf)
         self.assertIn("location /v1/", nginx_conf)
         self.assertIn("location /dashboard/", nginx_conf)
+        for _, _, prefix in self._two_profiles():
+            for route in ("hermes", "terminal"):
+                for location in (f"location {prefix}/{route}/ {{", f"location = {prefix}/{route} {{"):
+                    self.assertNotIn(location, ports_conf)
+                    self.assertIn(location, nginx_conf)
 
     def test_detailed_health_routes_to_each_profile_with_bearer_auth(self):
         out = self._render(profiles=self._two_profiles(), access_password="test-password")

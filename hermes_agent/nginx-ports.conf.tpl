@@ -4,6 +4,7 @@
     server {
         listen %%HTTP_PORT%%;
         server_name _;
+        set $hermes_external_scheme http;
 
         %%AUTH_BASIC_ON%%
 
@@ -35,6 +36,7 @@
     server {
         listen %%HTTPS_PORT%% ssl;
         server_name _;
+        set $hermes_external_scheme https;
 
         ssl_certificate %%CERTS_DIR%%/server.crt;
         ssl_certificate_key %%CERTS_DIR%%/server.key;

@@ -33,6 +33,7 @@
     <button class="btn active" id="btnHermes" onclick="setMode('hermes')">Hermes</button>
     <button class="btn secondary" id="btnDashboard" onclick="setMode('dashboard')" style="display:none">Dashboard</button>
     <button class="btn secondary" id="btnTerminal" onclick="setMode('terminal')">Terminal</button>
+    <a class="btn" id="btnWebapp" href="./webapp/" target="_blank" rel="noopener noreferrer" style="display:none">Webapp</a>
     <a class="btn green" href="./cert/ca.crt" download="hermes-agent-ca.crt">CA Cert</a>
     <a class="btn small" id="btnAppInfo" href="/config/app/%%ADDON_SLUG%%/info" target="_top" onclick="document.querySelectorAll('iframe').forEach(function(f){f.remove()})" style="display:none">App Info</a>
   </div>
@@ -66,6 +67,10 @@
 
   var showDashboard = %%SHOW_DASHBOARD%%;
   var showApi = %%SHOW_API%%;
+  var showWebapp = %%SHOW_WEBAPP%%;
+  if (showWebapp) {
+    document.getElementById('btnWebapp').style.display = '';
+  }
   if (showDashboard) {
     btnDashboard.style.display = '';
   }
