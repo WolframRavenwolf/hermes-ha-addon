@@ -15,6 +15,7 @@ handling changes.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -46,6 +47,20 @@ PREFIX_LIMIT_MARKER = "HA-ADDON-PREFIX-LIMIT-PATCHED"
 # skip the asset URL rewrite and the browser to 404 on `/assets/...`.
 PREFIX_LIMIT_RAISED = 256
 S6_RESTART_HANDBACK_MARKER = "HA-ADDON-RESTART-HANDBACK-PATCHED"
+SKIP_GATEWAY_PATCH_ENV = "HERMES_ADDON_SKIP_GATEWAY_PATCH"
+SUPERVISED_RESTART_CONTRACT = (
+    # (file relative to the Hermes source, definitions the hand-back relies on)
+    ("hermes_cli/gateway_supervised_restart.py", (
+        "def gateway_declares_external_supervisor(",
+        "def restart_externally_supervised_gateway(",
+    )),
+    ("hermes_cli/gateway.py", (
+        "def _get_restart_exit_wait_budget(",
+        "def _graceful_restart_via_sigusr1(",
+        "def _print_lines(",
+    )),
+    ("gateway/status.py", ("def get_running_pid(",)),
+)
 
 
 def read(path: Path) -> str:
@@ -221,34 +236,55 @@ def patch_prefix_length_limit(prefix_py: Path, text: str) -> bool:
     return False
 
 
+def has_supervised_restart_contract(gateway_py: Path) -> bool:
+    """True when this Hermes ships everything the external-supervisor hand-back needs."""
+    source = gateway_py.parent.parent  # <source>/hermes_cli/gateway.py
+    for relative, definitions in SUPERVISED_RESTART_CONTRACT:
+        path = source / relative
+        if not path.is_file():
+            return False
+        file_text = read(path)
+        if not all(definition in file_text for definition in definitions):
+            return False
+    return True
+
+
 def patch_s6_restart_handback(gateway_py: Path, text: str) -> bool:
-    """Hand ``hermes gateway restart`` back to the add-on's gateway supervisor.
+    """Let ``hermes gateway restart`` reach the add-on's gateway supervisor.
 
     The container runs s6-overlay as PID 1, so Hermes sends start|stop|restart
     to ``gateway-<profile>`` slots under ``/run/hermes-service``. The add-on
     registers no slots and supervises its gateways itself, so every command
-    failed with ``no such gateway``, including the restart the dashboard spawns
+    fails with ``no such gateway``, including the restart the dashboard spawns
     as a separate ``hermes_cli.main`` process (mobile "Set up notifications").
 
-    Only ``restart`` is changed, and only when the profile has no s6 slot:
-    ``_dispatch_via_service_manager_if_s6`` then returns False, and
-    ``_cmd_restart`` reaches ``restart_externally_supervised_gateway``. That
-    sends SIGUSR1 (drain, then exit) to a gateway started with
-    ``--external-supervisor``; ``run.sh`` is the only owner that respawns it.
-    ``start``, ``stop`` and ``--all`` keep Hermes' own behaviour, and service
-    manager detection is untouched.
+    Only ``restart`` and only the missing-slot error change: if the profile's
+    running gateway declares an external supervisor, Hermes' own hand-back runs
+    (SIGUSR1 drain, then exit) and ``run.sh`` respawns it. Otherwise the
+    original error stays; the generic manual stop/start restart is never
+    entered. Hermes releases without the hand-back helpers are left alone.
     """
-    if not gateway_py.is_file():
+    if not gateway_py.is_file() or S6_RESTART_HANDBACK_MARKER in text:
         return False
-    if S6_RESTART_HANDBACK_MARKER in text:
+    if not has_supervised_restart_contract(gateway_py):
+        print(
+            "[run] WARNING: this Hermes has no external-supervisor restart hand-back - "
+            "gateway restarts from the dashboard may fail with 'no such gateway'"
+        )
         return False
     patched, count = re.subn(
-        r'^(\s*)mgr = get_service_manager\(\)\n(\s*)if action not in \("start", "stop", "restart"\):$',
+        r'^([ \t]*)(if action != "start" or not register_unregistered_profile_gateway\(mgr, profile\):)$',
         lambda match: (
-            f'{match.group(1)}if action == "restart" and not Path('
-            f'"/run/hermes-service", f"gateway-{{profile}}").exists():'
-            f"  # {S6_RESTART_HANDBACK_MARKER}\n"
-            f"{match.group(1)}    return False\n"
+            f'{match.group(1)}if action == "restart":  # {S6_RESTART_HANDBACK_MARKER}\n'
+            f"{match.group(1)}    from gateway.status import get_running_pid\n"
+            f"{match.group(1)}    from hermes_cli.gateway_supervised_restart import (\n"
+            f"{match.group(1)}        gateway_declares_external_supervisor,\n"
+            f"{match.group(1)}        restart_externally_supervised_gateway,\n"
+            f"{match.group(1)}    )\n"
+            f"{match.group(1)}    supervised_pid = get_running_pid()\n"
+            f"{match.group(1)}    if supervised_pid and gateway_declares_external_supervisor(supervised_pid):\n"
+            f"{match.group(1)}        restart_externally_supervised_gateway(supervised_pid)\n"
+            f"{match.group(1)}        return True\n"
             f"{match.group(0)}"
         ),
         text,
@@ -294,7 +330,10 @@ def main() -> int:
     changed |= ensure_vite_relative_base(vite, read(vite))
     changed |= patch_prefix_length_limit(prefix_py, read(prefix_py))
     # Python-only: the web build does not depend on it, so it never sets `changed`.
-    patch_s6_restart_handback(gateway_py, read(gateway_py))
+    # Skipped for explicit-branch/custom-origin sources: run.sh updates those with
+    # git stash/pull/pop, which a patched gateway.py could leave conflicted.
+    if os.environ.get(SKIP_GATEWAY_PATCH_ENV) != "1":
+        patch_s6_restart_handback(gateway_py, read(gateway_py))
 
     status_file.write_text("changed" if changed else "")
     return 0

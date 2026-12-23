@@ -664,7 +664,16 @@ install_hermes_core() {
         local status_file
         status_file="$(mktemp)"
 
-        if ! /usr/local/bin/hermes-dashboard-patches "$SRC_DIR" "$status_file"; then
+        local gateway_patch_skip=""
+        # Explicit refs and custom origins update with git stash/pull/pop, which
+        # could conflict with a patched gateway.py; only the official channel
+        # restores managed files before updating.
+        if [ "$AUTO_UPDATE" = "true" ] && \
+            { [ "$GIT_URL" != "https://github.com/NousResearch/hermes-agent.git" ] || [ -n "$GIT_REF" ]; }; then
+            gateway_patch_skip=1
+        fi
+        if ! HERMES_ADDON_SKIP_GATEWAY_PATCH="$gateway_patch_skip" \
+            /usr/local/bin/hermes-dashboard-patches "$SRC_DIR" "$status_file"; then
             echo "[run] WARNING: dashboard compatibility patch failed - continuing startup"
         fi
         if [ -s "$status_file" ]; then
