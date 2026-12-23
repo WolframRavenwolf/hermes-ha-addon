@@ -27,7 +27,10 @@ TAG = re.compile(r"v(?:0|[1-9][0-9]{0,2})\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 # Files run.sh's dashboard patcher may rewrite; it re-applies them after updates.
 DASHBOARD_PATCH_PATHS = ("web/src/lib/api.ts", "web/src/plugins/usePlugins.ts", "web/src/main.tsx",
-                         "web/vite.config.ts", "hermes_cli/dashboard_auth/prefix.py")
+                         "web/vite.config.ts", "hermes_cli/dashboard_auth/prefix.py",
+                         "hermes_cli/gateway.py")
+# Read by the patcher but never rewritten by it; copied so the patcher sees the same tree.
+DASHBOARD_PATCH_CONTEXT = ("hermes_cli/gateway_supervised_restart.py", "gateway/status.py")
 DASHBOARD_PATCHERS = (Path("/usr/local/bin/hermes-dashboard-patches"),
                       Path(__file__).with_name("dashboard-patches.py"))
 
@@ -152,7 +155,7 @@ def restore_dashboard_patches(source):
         with tempfile.TemporaryDirectory() as temp:
             # Patch pristine HEAD copies; the patcher never runs on the checkout here.
             copy = Path(temp) / "source"
-            for path in DASHBOARD_PATCH_PATHS:
+            for path in DASHBOARD_PATCH_PATHS + DASHBOARD_PATCH_CONTEXT:
                 blob = subprocess.run(["git", "cat-file", "blob", f"HEAD:{path}"], cwd=source,
                                       capture_output=True, timeout=90)
                 if blob.returncode == 0:
