@@ -592,12 +592,29 @@ install_hermes_core() {
         # Preserve explicit refs and custom origins' existing branch/tag behavior.
         echo "[run] Pulling latest changes..."
         (
-            cd "$SRC_DIR"
-            git stash --quiet 2>/dev/null || true
+            cd "$SRC_DIR" || exit 1
+            # A retained checkout can change channels between boots. Never stash
+            # the restart patch across a pull or pop a pre-existing user stash.
+            local prior_stash update_stash=""
+            if grep -Fq 'HA-ADDON-RESTART-HANDBACK-PATCHED' hermes_cli/gateway.py 2>/dev/null; then
+                /usr/bin/python3 -B "$selector" restore "$SRC_DIR" "${profile_args[@]}" || {
+                    echo "[run] Warning: branch update held; reconcile local Hermes changes first" >&2
+                    exit 0
+                }
+            elif ! git diff --quiet HEAD --; then
+                # With only submodule edits, stash can succeed without creating an entry.
+                prior_stash=$(git rev-parse --verify -q refs/stash || true)
+                git stash --quiet || { echo "[run] Warning: branch update held; stash failed" >&2; exit 0; }
+                update_stash=$(git rev-parse --verify -q refs/stash || true)
+                if [ "$update_stash" = "$prior_stash" ]; then update_stash=""; fi
+            fi
             git pull --ff-only 2>/dev/null || echo "[run] Warning: git pull failed (branch may have diverged)"
-            git stash pop --quiet 2>/dev/null || true
+            if [ -n "$update_stash" ]; then
+                [ "$(git rev-parse --verify -q refs/stash)" = "$update_stash" ] || exit 1
+                git stash pop --quiet || exit 1
+            fi
             git submodule update --init --recursive 2>/dev/null || true
-        )
+        ) || return 1
     fi
 
     # Resolve the selected checkout's pin after clone/update, never from the image.
@@ -664,7 +681,13 @@ install_hermes_core() {
         local status_file
         status_file="$(mktemp)"
 
-        if ! /usr/local/bin/hermes-dashboard-patches "$SRC_DIR" "$status_file"; then
+        local gateway_patch_skip=""
+        # A later boot can enable branch updates on this same checkout.
+        if [ "$GIT_URL" != "https://github.com/NousResearch/hermes-agent.git" ] || [ -n "$GIT_REF" ]; then
+            gateway_patch_skip=1
+        fi
+        if ! HERMES_ADDON_SKIP_GATEWAY_PATCH="$gateway_patch_skip" \
+            /usr/local/bin/hermes-dashboard-patches "$SRC_DIR" "$status_file"; then
             echo "[run] WARNING: dashboard compatibility patch failed - continuing startup"
         fi
         if [ -s "$status_file" ]; then
