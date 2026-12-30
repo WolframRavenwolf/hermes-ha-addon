@@ -299,13 +299,15 @@ def update(source, homes):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("clone", "update"))
+    parser.add_argument("mode", choices=("clone", "update", "restore"))
     parser.add_argument("source", type=Path)
     parser.add_argument("--url", default="")
     parser.add_argument("--ref", default="")
     parser.add_argument("--home", action="append", type=Path, required=True)
     args = parser.parse_args()
     try:
+        if args.mode == "restore":
+            return 0 if restore_dashboard_patches(args.source) else 1
         if args.mode == "clone":
             ref, sha = clone_ref(args.url, args.ref, args.source, args.home)
             print(f"{ref}\t{sha}")

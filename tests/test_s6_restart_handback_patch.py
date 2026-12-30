@@ -12,6 +12,7 @@ the generic manual stop/start restart. start, stop and ``--all`` stay upstream's
 import importlib.util
 import io
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -19,10 +20,11 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from tests.test_python_runtime import installation_functions
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCH_SCRIPT = ROOT / "hermes_agent" / "dashboard-patches.py"
-RUN_SH = ROOT / "hermes_agent" / "run.sh"
 
 # Verbatim from Hermes v1.0.8 hermes_cli/gateway.py.
 UPSTREAM_DISPATCH = '''\
@@ -273,8 +275,28 @@ class S6RestartHandbackPatchTests(unittest.TestCase):
 
         self.assertEqual(self.module.read_text(encoding="utf-8"), self.original)
 
-    def test_explicit_branch_update_conflicts_without_the_skip_and_is_clean_with_it(self):
-        """run.sh updates explicit refs and custom origins with git stash / pull --ff-only / stash pop."""
+    def test_enabling_branch_updates_after_an_offline_boot(self):
+        """Use one persistent checkout for both boots, including switches from the official channel."""
+        official = "https://github.com/NousResearch/hermes-agent.git"
+
+        def boot(source, url, ref, auto_update):
+            functions = installation_functions().replace("/usr/bin/python3", shlex.quote(sys.executable))
+            functions = functions.replace("/usr/local/lib/hermes-source-channel.py",
+                                          str(PATCH_SCRIPT.with_name("source-channel.py")))
+            functions = functions.replace("/usr/local/bin/hermes-dashboard-patches",
+                                          f"{shlex.quote(sys.executable)} -B {shlex.quote(str(PATCH_SCRIPT))}")
+            script = functions + """
+set -euo pipefail
+SRC_DIR=$1; GIT_URL=$2; GIT_REF=$3; AUTO_UPDATE=$4
+PROFILE_HOMES=("$SRC_DIR"); VENV_DIR="$SRC_DIR/venv"
+required_python_version() { echo 3.14; }
+hermes_runtime_works() { return 0; }
+install_needed() { return 1; }
+install_hermes_core
+"""
+            result = subprocess.run(["bash", "-c", script, "test", str(source), url, ref, auto_update],
+                                    cwd=source, capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
         def git(cwd, *args, check=True):
             return subprocess.run(
@@ -282,7 +304,7 @@ class S6RestartHandbackPatchTests(unittest.TestCase):
                 cwd=cwd, check=check, capture_output=True, text=True,
             )
 
-        def updated_checkout(name, skip):
+        def updated_checkout(name, url, ref, edited=False):
             origin = Path(self.tmp.name) / f"{name}-origin"
             work = Path(self.tmp.name) / f"{name}-work"
             clone = Path(self.tmp.name) / f"{name}-clone"
@@ -292,6 +314,8 @@ class S6RestartHandbackPatchTests(unittest.TestCase):
             git(work, "init", "-q", "-b", "main")
             (work / "hermes_cli").mkdir()
             (work / "gateway").mkdir()
+            (work / "web").mkdir()
+            (work / "web/package.json").write_text("{}")
             (work / "hermes_cli" / "gateway.py").write_text(self.original, encoding="utf-8")
             (work / "hermes_cli" / "gateway_supervised_restart.py").write_text(HELPER_MODULE, encoding="utf-8")
             (work / "gateway" / "status.py").write_text(STATUS_MODULE, encoding="utf-8")
@@ -300,12 +324,15 @@ class S6RestartHandbackPatchTests(unittest.TestCase):
             git(work, "push", "-q", str(origin), "main")
             git(Path(self.tmp.name), "clone", "-q", str(origin), str(clone))
 
-            status = Path(self.tmp.name) / f"{name}-status"
-            environment = {k: v for k, v in os.environ.items() if k != self.patcher.SKIP_GATEWAY_PATCH_ENV}
-            if skip:
-                environment[self.patcher.SKIP_GATEWAY_PATCH_ENV] = "1"
-            subprocess.run([sys.executable, "-B", str(PATCH_SCRIPT), str(clone), str(status)],
-                           check=True, capture_output=True, env=environment)
+            (clone / "node_modules/agent-browser").mkdir(parents=True)
+            (clone / "hermes_cli/web_dist/assets").mkdir(parents=True)
+            boot(clone, url, ref, "false")
+            gateway = clone / "hermes_cli/gateway.py"
+            marked = self.patcher.S6_RESTART_HANDBACK_MARKER in gateway.read_text()
+            self.assertEqual(marked, url == official and not ref)
+            if edited:
+                gateway.write_text(gateway.read_text() + "# local edit\n")
+            before = gateway.read_bytes()
 
             # Upstream rewrites the very line the patch anchors on.
             upstream = (work / "hermes_cli" / "gateway.py").read_text(encoding="utf-8").replace(
@@ -315,25 +342,18 @@ class S6RestartHandbackPatchTests(unittest.TestCase):
             git(work, "commit", "-qam", "upstream")
             git(work, "push", "-q", str(origin), "main")
 
-            git(clone, "stash", "--quiet", check=False)
-            git(clone, "pull", "--ff-only", "-q")
-            git(clone, "stash", "pop", "--quiet", check=False)
-            return clone
+            boot(clone, url, "main" if url == official else ref, "true")
+            self.assertEqual(git(clone, "ls-files", "-u").stdout, "")
+            if edited:
+                self.assertEqual(gateway.read_bytes(), before)
+            else:
+                self.assertEqual(gateway.read_text(), upstream)
+                self.assertEqual(git(clone, "status", "--porcelain").stdout, "")
 
-        conflicted = updated_checkout("patched", skip=False)
-        self.assertIn("<<<<<<<", (conflicted / "hermes_cli" / "gateway.py").read_text(encoding="utf-8"))
-
-        clean = updated_checkout("skipped", skip=True)
-        text = (clean / "hermes_cli" / "gateway.py").read_text(encoding="utf-8")
-        self.assertNotIn("<<<<<<<", text)
-        compile(text, "gateway.py", "exec")
-        self.assertEqual(git(clean, "status", "--porcelain").stdout, "")
-
-    def test_run_sh_skips_the_gateway_patch_for_explicit_refs_and_custom_origins(self):
-        run_sh = RUN_SH.read_text(encoding="utf-8")
-
-        self.assertIn('HERMES_ADDON_SKIP_GATEWAY_PATCH="$gateway_patch_skip"', run_sh)
-        self.assertIn('[ "$GIT_URL" != "https://github.com/NousResearch/hermes-agent.git" ] || [ -n "$GIT_REF" ]', run_sh)
+        for name, url, ref in [("branch", official, "main"), ("custom", "https://example.invalid/repo", ""),
+                               ("switch", official, ""), ("edited", official, "")]:
+            with self.subTest(name=name):
+                updated_checkout(name, url, ref, edited=name == "edited")
 
     def test_official_channel_update_restores_the_patched_gateway_file(self):
         spec = importlib.util.spec_from_file_location("source_channel", ROOT / "hermes_agent" / "source-channel.py")

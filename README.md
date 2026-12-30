@@ -68,6 +68,8 @@ Older official checkouts without Hermes' native source-channel API still follow 
 
 An explicit `git_ref` (branch or tag) or custom `git_url` keeps the previous Git clone and branch-pull behavior and bypasses the official Stable selector. `git_ref` is used only on the first clone; changing it later does not switch an existing checkout. A fixed tag is detached and cannot follow future tags through `git pull`. For a release pin, use a tag and leave `auto_update: false`.
 
+With the official `git_url` and an empty `git_ref`, compatible Hermes versions can restart an add-on-managed gateway during mobile notification setup even when there is no native s6 slot. The running gateway must identify its external supervisor. This compatibility patch is skipped for custom URLs and explicit refs. If a change to branch updates leaves a previously patched checkout with additional local edits, the add-on holds the update rather than risk a conflict in `gateway.py`.
+
 ### Running multiple profiles concurrently
 
 Set `profiles` to run several Hermes instances in the same add-on. Non-dotted names are placed under `profiles_base` (default `.hermes/profiles`) to match upstream's [profile layout](https://hermes-agent.nousresearch.com/docs/user-guide/profiles); entries starting with `.` are taken as-is. Per-profile env overrides live in a flat `profile_env_vars` list (Home Assistant Supervisor only allows nested objects two levels deep):

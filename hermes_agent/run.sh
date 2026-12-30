@@ -592,12 +592,25 @@ install_hermes_core() {
         # Preserve explicit refs and custom origins' existing branch/tag behavior.
         echo "[run] Pulling latest changes..."
         (
-            cd "$SRC_DIR"
-            git stash --quiet 2>/dev/null || true
+            cd "$SRC_DIR" || exit 1
+            # A retained checkout can change channels between boots. Never stash
+            # the restart patch across a pull or pop a pre-existing user stash.
+            local stashed=false
+            if grep -Fq 'HA-ADDON-RESTART-HANDBACK-PATCHED' hermes_cli/gateway.py 2>/dev/null; then
+                /usr/bin/python3 -B "$selector" restore "$SRC_DIR" "${profile_args[@]}" || {
+                    echo "[run] Warning: branch update held; reconcile local Hermes changes first" >&2
+                    exit 0
+                }
+            elif ! git diff --quiet HEAD --; then
+                git stash --quiet || { echo "[run] Warning: branch update held; stash failed" >&2; exit 0; }
+                stashed=true
+            fi
             git pull --ff-only 2>/dev/null || echo "[run] Warning: git pull failed (branch may have diverged)"
-            git stash pop --quiet 2>/dev/null || true
+            if [ "$stashed" = true ]; then
+                git stash pop --quiet || exit 1
+            fi
             git submodule update --init --recursive 2>/dev/null || true
-        )
+        ) || return 1
     fi
 
     # Resolve the selected checkout's pin after clone/update, never from the image.
@@ -665,11 +678,8 @@ install_hermes_core() {
         status_file="$(mktemp)"
 
         local gateway_patch_skip=""
-        # Explicit refs and custom origins update with git stash/pull/pop, which
-        # could conflict with a patched gateway.py; only the official channel
-        # restores managed files before updating.
-        if [ "$AUTO_UPDATE" = "true" ] && \
-            { [ "$GIT_URL" != "https://github.com/NousResearch/hermes-agent.git" ] || [ -n "$GIT_REF" ]; }; then
+        # A later boot can enable branch updates on this same checkout.
+        if [ "$GIT_URL" != "https://github.com/NousResearch/hermes-agent.git" ] || [ -n "$GIT_REF" ]; then
             gateway_patch_skip=1
         fi
         if ! HERMES_ADDON_SKIP_GATEWAY_PATCH="$gateway_patch_skip" \

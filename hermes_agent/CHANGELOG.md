@@ -4,6 +4,12 @@ All notable changes to the Hermes Agent Home Assistant add-on are documented her
 
 The format follows the spirit of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions match the add-on `version` in `config.yaml`.
 
+## [1.3.19] - 2026-12-30
+
+### Fixed
+- When iOS notification setup requests a gateway restart, Hermes can report `no such gateway 'default'` because the add-on supervises the gateway without a native s6 slot. On compatible official Hermes checkouts with an empty `git_ref`, restart now hands the running gateway back to its external supervisor. A missing or unsupervised process still returns an error. Start, stop and `--all` keep their upstream behavior.
+- Skip the restart patch on custom sources and explicit refs even with automatic updates off. When a previously patched checkout switches to branch updates, restore only verified add-on changes before pulling. If local edits prevent verification, keep the checkout and report the held update.
+
 ## [1.3.18] - 2026-12-22
 
 ### Added
