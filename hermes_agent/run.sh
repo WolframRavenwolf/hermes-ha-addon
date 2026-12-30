@@ -595,18 +595,22 @@ install_hermes_core() {
             cd "$SRC_DIR" || exit 1
             # A retained checkout can change channels between boots. Never stash
             # the restart patch across a pull or pop a pre-existing user stash.
-            local stashed=false
+            local prior_stash update_stash=""
             if grep -Fq 'HA-ADDON-RESTART-HANDBACK-PATCHED' hermes_cli/gateway.py 2>/dev/null; then
                 /usr/bin/python3 -B "$selector" restore "$SRC_DIR" "${profile_args[@]}" || {
                     echo "[run] Warning: branch update held; reconcile local Hermes changes first" >&2
                     exit 0
                 }
             elif ! git diff --quiet HEAD --; then
+                # With only submodule edits, stash can succeed without creating an entry.
+                prior_stash=$(git rev-parse --verify -q refs/stash || true)
                 git stash --quiet || { echo "[run] Warning: branch update held; stash failed" >&2; exit 0; }
-                stashed=true
+                update_stash=$(git rev-parse --verify -q refs/stash || true)
+                if [ "$update_stash" = "$prior_stash" ]; then update_stash=""; fi
             fi
             git pull --ff-only 2>/dev/null || echo "[run] Warning: git pull failed (branch may have diverged)"
-            if [ "$stashed" = true ]; then
+            if [ -n "$update_stash" ]; then
+                [ "$(git rev-parse --verify -q refs/stash)" = "$update_stash" ] || exit 1
                 git stash pop --quiet || exit 1
             fi
             git submodule update --init --recursive 2>/dev/null || true

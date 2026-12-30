@@ -319,6 +319,13 @@ install_hermes_core
             (work / "hermes_cli" / "gateway.py").write_text(self.original, encoding="utf-8")
             (work / "hermes_cli" / "gateway_supervised_restart.py").write_text(HELPER_MODULE, encoding="utf-8")
             (work / "gateway" / "status.py").write_text(STATUS_MODULE, encoding="utf-8")
+            if name == "submodule":
+                sub = Path(self.tmp.name) / "dep"
+                git(work, "init", "-q", "-b", "main", str(sub))
+                (sub / "data").write_text("base")
+                git(sub, "add", "data")
+                git(sub, "commit", "-qm", "fixture")
+                git(work, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "dep")
             git(work, "add", "-A")
             git(work, "commit", "-qm", "base")
             git(work, "push", "-q", str(origin), "main")
@@ -333,6 +340,15 @@ install_hermes_core
             if edited:
                 gateway.write_text(gateway.read_text() + "# local edit\n")
             before = gateway.read_bytes()
+            prior = None
+            if name == "submodule":
+                git(clone, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+                (clone / "web/package.json").write_text('{"local":true}')
+                git(clone, "stash", "push", "-q")
+                prior = git(clone, "rev-parse", "refs/stash").stdout
+                (clone / "dep/data").write_text("local")
+            elif name == "tracked":
+                (clone / "web/package.json").write_text('{"local":true}')
 
             # Upstream rewrites the very line the patch anchors on.
             upstream = (work / "hermes_cli" / "gateway.py").read_text(encoding="utf-8").replace(
@@ -346,11 +362,21 @@ install_hermes_core
             self.assertEqual(git(clone, "ls-files", "-u").stdout, "")
             if edited:
                 self.assertEqual(gateway.read_bytes(), before)
+            elif name == "submodule":
+                self.assertEqual(gateway.read_text(), upstream)
+                self.assertEqual((clone / "dep/data").read_text(), "local")
+                self.assertEqual((clone / "web/package.json").read_text(), "{}")
+                self.assertEqual(git(clone, "rev-parse", "refs/stash").stdout, prior)
+            elif name == "tracked":
+                self.assertEqual(gateway.read_text(), upstream)
+                self.assertEqual((clone / "web/package.json").read_text(), '{"local":true}')
+                self.assertEqual(git(clone, "stash", "list").stdout, "")
             else:
                 self.assertEqual(gateway.read_text(), upstream)
                 self.assertEqual(git(clone, "status", "--porcelain").stdout, "")
 
         for name, url, ref in [("branch", official, "main"), ("custom", "https://example.invalid/repo", ""),
+                               ("submodule", official, "main"), ("tracked", official, "main"),
                                ("switch", official, ""), ("edited", official, "")]:
             with self.subTest(name=name):
                 updated_checkout(name, url, ref, edited=name == "edited")
